@@ -1,0 +1,20 @@
+# Pipeline settings. Model choice per step lives in selected.yaml (written by optimize).
+
+retrieval:
+  embedding_model: BAAI/bge-small-en-v1.5      # any fastembed text model; BAAI/bge-m3 for higher quality
+  reranker_model: Xenova/ms-marco-MiniLM-L-6-v2  # or BAAI/bge-reranker-base
+  per_query_k: 20          # candidates per query per retriever (vector, full-text)
+  rerank_candidates: 30    # fused candidates sent to the cross-encoder (CPU: ~50 ms each)
+  final_k: 12              # chunks given to the draft step
+  context_token_budget: 6000
+  superseded_penalty: 0.5  # RRF score multiplier for chunks of superseded documents
+  min_evidence_score: -5.0 # cross-encoder score below which a sub-question is off-topic for the corpus
+
+# LLM steps the optimizer chooses models for. optional: step may be disabled (model: null).
+llm_steps:
+  analyze: {max_tokens: 700,  optional: false}
+  draft:   {max_tokens: 2500, optional: false}
+  verify:  {max_tokens: 900,  optional: true}
+
+verification:
+  quote_match_threshold: 88   # rapidfuzz partial_ratio needed for a quote to count as found on the page

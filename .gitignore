@@ -9,3 +9,4 @@ data/index/
 *.egg-info/
 /*.zip
 /*.pdf
+data/models/

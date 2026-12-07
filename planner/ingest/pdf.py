@@ -10,7 +10,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-import fitz  # PyMuPDF
+import pymupdf as fitz
 
 _PAGE_OF = re.compile(r"^\s*page\s+\d+\s+of\s+\d+\s*$", re.I)
 _BARE_NUM = re.compile(r"^\s*\d{1,3}\s*$")
