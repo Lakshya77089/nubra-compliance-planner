@@ -59,8 +59,10 @@ async def _openai(m: ModelConfig, system: str, user: str, max_tokens: int, want_
         "model": m.model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "max_tokens": max_tokens,
-        "temperature": 0,
     }
+    if m.send_temperature:
+        body["temperature"] = 0
+    body.update(m.extra_body)
     if want_json and m.json_mode:
         body["response_format"] = {"type": "json_object"}
     headers = {"Authorization": f"Bearer {m.api_key()}"} if m.api_key() else {}
@@ -88,8 +90,9 @@ async def _anthropic(m: ModelConfig, system: str, user: str, max_tokens: int, wa
         "system": system,
         "messages": [{"role": "user", "content": user}],
         "max_tokens": max_tokens,
-        "temperature": 0,
     }
+    # Current Claude models reject sampling params; thinking blocks are skipped below.
+    body.update(m.extra_body)
     headers = {"x-api-key": m.api_key(), "anthropic-version": "2023-06-01"}
     base = (m.base_url or "https://api.anthropic.com/v1").rstrip("/")
     resp = await http_client().post(base + "/messages", json=body, headers=headers, timeout=m.timeout_s)

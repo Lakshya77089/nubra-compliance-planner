@@ -46,6 +46,8 @@ class ModelConfig(BaseModel):
     timeout_s: float = 60.0
     json_mode: bool = False          # send response_format=json_object (OpenAI-compatible only)
     max_output_tokens: int | None = None  # provider ceiling, if lower than the step's request
+    extra_body: dict = Field(default_factory=dict)  # merged into the request body (provider-specific knobs)
+    send_temperature: bool = True    # some newer models reject sampling parameters
     fake: FakeBehaviour | None = None
 
     def api_key(self) -> str:

@@ -1,0 +1,54 @@
+# Models available to the pipeline. Add, remove or swap entries here; no code changes needed.
+# api: openai (any OpenAI-compatible Chat Completions endpoint) | anthropic (Messages API)
+#
+# Development set: OpenRouter free models (one key: OPENROUTER_API_KEY).
+# Free models bill $0, which would make every combination cost the same. So that the cost
+# search is meaningful during development, prices below are REFERENCE prices of comparable
+# paid models (assumed, not OpenRouter quotes). Replace them with your provider's real
+# prices; see models.example.yaml for paid OpenAI/Anthropic entries.
+
+models:
+  - id: nemotron-ultra
+    api: openai
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    model: nvidia/nemotron-3-ultra-550b-a55b:free
+    price_per_million_tokens: {input: 0.90, output: 3.60}
+    limits: {requests_per_minute: 16, tokens_per_minute: 200000}
+    timeout_s: 120
+
+  - id: gemma-31b
+    api: openai
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    model: google/gemma-4-31b-it:free
+    price_per_million_tokens: {input: 0.20, output: 0.60}
+    limits: {requests_per_minute: 16, tokens_per_minute: 200000}
+    timeout_s: 90
+
+  - id: gemma-26b-a4b
+    api: openai
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    model: google/gemma-4-26b-a4b-it:free
+    price_per_million_tokens: {input: 0.08, output: 0.30}
+    limits: {requests_per_minute: 16, tokens_per_minute: 200000}
+    timeout_s: 90
+
+  - id: nemotron-lightning
+    api: openai
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    model: nvidia/nemotron-3.5-lightning:free
+    price_per_million_tokens: {input: 0.05, output: 0.20}
+    limits: {requests_per_minute: 16, tokens_per_minute: 200000}
+    timeout_s: 60
+
+  - id: lfm-1.7b
+    api: openai
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    model: liquid/lfm-3-1.7b:free
+    price_per_million_tokens: {input: 0.02, output: 0.06}
+    limits: {requests_per_minute: 16, tokens_per_minute: 200000}
+    timeout_s: 60
