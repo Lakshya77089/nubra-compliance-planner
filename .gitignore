@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+data/lancedb/
+data/state.db
+data/index/
+.pytest_cache/
+*.egg-info/
+/*.zip
+/*.pdf
