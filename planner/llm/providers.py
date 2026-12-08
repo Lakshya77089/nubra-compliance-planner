@@ -3,6 +3,8 @@ provider for tests. Plain httpx, no vendor SDKs, so retries and timeouts are our
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import logging
 import random
 import time
 from dataclasses import dataclass
@@ -10,8 +12,11 @@ from typing import Callable
 
 import httpx
 
+from planner import state
 from planner.config import ModelConfig
 from planner.llm.errors import ProviderError
+
+log = logging.getLogger("planner.providers")
 
 
 @dataclass
@@ -71,36 +76,80 @@ class KeyPool:
     Calls rotate across healthy keys (spreads load over per-key quotas). A key that hits
     429 is benched until its Retry-After (default 30 s); a key rejected with 401/402/403 is
     benched for an hour. If another healthy key exists, those errors become retryable so
-    the gateway retries on the next key before falling back to another model."""
+    the gateway retries on the next key before falling back to another model.
 
-    def __init__(self, keys: list[str]):
+    With REDIS_URL set, benching is shared: report() also sets a Redis key named after a
+    short sha256 of the API key (never the key itself) that expires with the bench, and a
+    key counts as benched if it is benched here or in Redis. Redis errors are logged and
+    the pool carries on with its local state."""
+
+    def __init__(self, keys: list[str], redis_client=None):
         self.keys = keys
         self._i = 0
         self._bench: dict[str, float] = {}
+        self._redis = redis_client
+
+    @staticmethod
+    def _rkey(key: str) -> str:
+        return state.key("keybench", hashlib.sha256(key.encode()).hexdigest()[:16])
+
+    def _shared(self) -> bool:
+        return self._redis is not None or state.enabled()
+
+    def _client(self):
+        return self._redis if self._redis is not None else state.sync_client()
+
+    def _bench_until(self) -> dict[str, float]:
+        """Bench end per key (time.monotonic scale): local, merged with Redis if shared."""
+        until = dict(self._bench)
+        if not self._shared() or not self.keys:
+            return until
+        try:
+            vals = self._client().mget([self._rkey(k) for k in self.keys])
+        except Exception as e:  # never let shared state break a call
+            log.warning("key bench lookup in redis failed: %s", e)
+            return until
+        offset = time.monotonic() - time.time()
+        for k, v in zip(self.keys, vals):
+            if v is not None:
+                until[k] = max(until.get(k, 0), float(v) + offset)
+        return until
 
     def next(self) -> str:
         if not self.keys:
             return ""
         now = time.monotonic()
+        bench = self._bench_until()
         for _ in range(len(self.keys)):
             k = self.keys[self._i % len(self.keys)]
             self._i += 1
-            if self._bench.get(k, 0) <= now:
+            if bench.get(k, 0) <= now:
                 return k
         # every key benched: use the one that frees up first
-        return min(self.keys, key=lambda k: self._bench.get(k, 0))
+        return min(self.keys, key=lambda k: bench.get(k, 0))
 
     def healthy_others(self, key: str) -> bool:
         now = time.monotonic()
-        return any(k != key and self._bench.get(k, 0) <= now for k in self.keys)
+        bench = self._bench_until()
+        return any(k != key and bench.get(k, 0) <= now for k in self.keys)
+
+    def _bench_key(self, key: str, seconds: float) -> None:
+        self._bench[key] = time.monotonic() + seconds
+        if not self._shared():
+            return
+        try:  # value = wall-clock end of the bench, for "frees up first"
+            self._client().set(self._rkey(key), repr(time.time() + seconds),
+                               px=max(1, int(seconds * 1000)))
+        except Exception as e:
+            log.warning("sharing key bench in redis failed: %s", e)
 
     def report(self, key: str, err: ProviderError) -> ProviderError:
         if not key or len(self.keys) < 2:
             return err
         if err.kind == "rate_limit":
-            self._bench[key] = time.monotonic() + (err.retry_after or 30.0)
+            self._bench_key(key, err.retry_after or 30.0)
         elif err.status in (401, 402, 403):
-            self._bench[key] = time.monotonic() + 3600
+            self._bench_key(key, 3600)
         else:
             return err
         if self.healthy_others(key):

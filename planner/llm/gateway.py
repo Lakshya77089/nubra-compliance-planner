@@ -27,7 +27,7 @@ from planner.llm.errors import (BudgetExceeded, PlannerError, ProviderError, Rat
                                 UpstreamError, UpstreamTimeout)
 from planner.llm.cache import CachedCall, ResponseCache
 from planner.llm.ledger import CallRecord, RequestUsage
-from planner.llm.limiter import LimiterTimeout, RateLimiter
+from planner.llm.limiter import LimiterTimeout, make_limiter
 from planner.llm.providers import call_model, estimate_tokens
 from planner.observability import metrics
 
@@ -83,8 +83,16 @@ class Gateway:
         self.models = models
         self.settings = settings or GatewaySettings.from_config()
         self.cache = cache  # only the optimizer sets this
-        self.limiters = {mid: RateLimiter(m.limits.requests_per_minute, m.limits.tokens_per_minute)
+        self.limiters = {mid: make_limiter(mid, m.limits.requests_per_minute, m.limits.tokens_per_minute)
                          for mid, m in models.items()}
+
+    async def _reconcile(self, model_id: str, slot, tokens: int) -> None:
+        """Correct the limiter's token estimate. Best effort: a shared-state (Redis) error
+        here must not turn an already billed, successful call into a retry or fallback."""
+        try:
+            await self.limiters[model_id].areconcile(slot, tokens)
+        except Exception as e:  # noqa: BLE001
+            log.warning("limiter reconcile failed", extra={"model": model_id, "error": repr(e)[:200]})
 
     def worst_case_cost(self, m: ModelConfig, prompt: str, max_tokens: int) -> float:
         return m.cost(estimate_tokens(prompt), max_tokens)
@@ -176,7 +184,7 @@ class Gateway:
             usage.calls.append(CallRecord(step, m.id, 0, 0, 0.0, latency, ok=False, error=e.kind))
             metrics.calls.labels(step=step, model=m.id, outcome=e.kind).inc()
             if slot is not None:
-                self.limiters[m.id].reconcile(slot, 0 if e.kind in ("rate_limit", "client") else slot.tokens)
+                await self._reconcile(m.id, slot, 0 if e.kind in ("rate_limit", "client") else slot.tokens)
             if not e.retryable or attempt >= s.max_retries:
                 raise
             delay = min(s.backoff_max_s, s.backoff_base_s * (2 ** attempt)) * (0.5 + random.random())
@@ -190,7 +198,7 @@ class Gateway:
         latency = (time.perf_counter() - t0) * 1000
         cost = m.cost(comp.input_tokens, comp.output_tokens)
         usage.settle(reservations, cost, comp.input_tokens, comp.output_tokens)
-        self.limiters[m.id].reconcile(slot, comp.input_tokens + comp.output_tokens)
+        await self._reconcile(m.id, slot, comp.input_tokens + comp.output_tokens)
         usage.calls.append(CallRecord(step, m.id, comp.input_tokens, comp.output_tokens, cost, latency, ok=True))
         metrics.calls.labels(step=step, model=m.id, outcome="ok").inc()
         metrics.cost.labels(model=m.id).inc(cost)
