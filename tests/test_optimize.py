@@ -87,3 +87,19 @@ async def test_search_respects_budget(make_planner, eval_rows, tmp_path):
     search = Search(p, models, ["analyze", "draft", "verify"], {"verify"}, eval_rows[:8], 0.5, ledger)
     await search.run(screen_n=4, mid_n=6)
     assert ledger.spent <= 0.5 + 1e-9
+
+
+def test_selected_with_unknown_models_falls_back_to_configured_chain(tmp_path):
+    """A new models.yaml (e.g. the reviewer's own models) with an old selected.yaml must
+    still start, with fallbacks, before `optimize` is re-run."""
+    from planner.config import ModelConfig, load_selected
+    models = {i: ModelConfig(id=i, api="fake", model=i, price_per_million_tokens={"input": p, "output": p},
+                             limits={"requests_per_minute": 60, "tokens_per_minute": 100000})
+              for i, p in [("cheap", 0.1), ("mid", 1.0), ("big", 5.0)]}
+    sel = tmp_path / "selected.yaml"
+    sel.write_text("steps:\n  analyze: {model: gone, fallbacks: [also-gone]}\n"
+                   "  draft: {model: gone, fallbacks: [big]}\n  verify: {model: null, fallbacks: []}\n")
+    s = load_selected(models, sel)
+    assert s["analyze"].chain() == ["cheap", "mid", "big"]
+    assert s["draft"].chain() == ["big"]
+    assert s["verify"].chain() == []

@@ -101,11 +101,11 @@ def load_selected(models: dict[str, ModelConfig], path: Path | None = None) -> d
         raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
         for step, choice in (raw.get("steps") or {}).items():
             c = StepChoice(**choice)
-            unknown = [m for m in c.chain() if m not in models]
-            if unknown:
-                # selected.yaml refers to models no longer configured: ignore those entries.
-                c = StepChoice(model=next((m for m in c.chain() if m in models), default.model),
-                               fallbacks=[m for m in c.fallbacks if m in models])
+            known = [m for m in c.chain() if m in models]
+            if c.model is not None and len(known) < len(c.chain()):
+                # selected.yaml refers to models no longer configured (e.g. a new models.yaml
+                # before `optimize` is re-run): keep the known ones, else use the default chain.
+                c = StepChoice(model=known[0], fallbacks=known[1:]) if known else default
             chosen[step] = c
     return chosen
 
