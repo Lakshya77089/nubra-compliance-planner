@@ -48,6 +48,15 @@ def _raise_for_status(resp: httpx.Response) -> None:
             retry_after = float(ra) if ra else None
         except ValueError:
             retry_after = None
+        # Quota-style limits (e.g. a daily free quota) send remaining=0 and an epoch reset
+        # time; bench the key until then instead of retrying it every few seconds.
+        reset = resp.headers.get("x-ratelimit-reset")
+        if retry_after is None and resp.headers.get("x-ratelimit-remaining") == "0" and reset:
+            try:
+                reset_s = float(reset) / (1000 if float(reset) > 1e11 else 1)
+                retry_after = max(1.0, reset_s - time.time())
+            except ValueError:
+                pass
         raise ProviderError("rate_limit", body, retryable=True, retry_after=retry_after, status=429)
     if resp.status_code in (408, 409, 500, 502, 503, 504, 529):
         raise ProviderError("server", f"HTTP {resp.status_code}: {body}", retryable=True, status=resp.status_code)

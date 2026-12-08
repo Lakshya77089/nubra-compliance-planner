@@ -178,3 +178,20 @@ async def test_key_rotation_over_http():
         gw = Gateway({"r": m}, FAST)
         r = await gw.run("draft", ["r"], "s", "u", 10, usage(None))
     assert r.model == "r"
+
+
+def test_daily_quota_429_benches_key_until_reset():
+    import time as _t
+    import httpx
+    from planner.llm.errors import ProviderError
+    from planner.llm.providers import KeyPool, _raise_for_status
+    reset_ms = int((_t.time() + 3600) * 1000)
+    resp = httpx.Response(429, headers={"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(reset_ms)},
+                          text="free-models-per-day")
+    try:
+        _raise_for_status(resp)
+    except ProviderError as e:
+        assert 3500 < e.retry_after <= 3600
+        pool = KeyPool(["dead", "live"])
+        assert pool.report("dead", e).retryable
+        assert {pool.next() for _ in range(4)} == {"live"}
