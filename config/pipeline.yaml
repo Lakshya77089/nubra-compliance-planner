@@ -5,8 +5,8 @@ retrieval:
   reranker_model: Xenova/ms-marco-MiniLM-L-6-v2  # or BAAI/bge-reranker-base
   per_query_k: 20          # candidates per query per retriever (vector, full-text)
   rerank_candidates: 30    # fused candidates sent to the cross-encoder (CPU: ~50 ms each)
-  final_k: 12              # chunks given to the draft step
-  context_token_budget: 6000
+  final_k: 14              # chunks given to the draft step (up to half reserved: best chunk per search query)
+  context_token_budget: 7000
   superseded_penalty: 0.5  # RRF score multiplier for chunks of superseded documents
   min_evidence_score: -5.0 # cross-encoder score below which a sub-question is off-topic for the corpus
 

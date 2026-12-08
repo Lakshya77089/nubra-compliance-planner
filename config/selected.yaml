@@ -1,0 +1,5 @@
+# Interim selection (strongest model + fallbacks) until `python -m planner optimize` is run.
+steps:
+  analyze: {model: nemotron-ultra, fallbacks: [nemotron-super, nemotron-nano]}
+  draft:   {model: nemotron-ultra, fallbacks: [nemotron-super, nemotron-nano]}
+  verify:  {model: nemotron-ultra, fallbacks: [nemotron-super, nemotron-nano]}

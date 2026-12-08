@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compliance Planner — SEBI and NSE algo trading rules</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,650;1,7..72,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="wrap masthead-row">
+    <a class="brand" href="/">Compliance Planner</a>
+    <p class="scope">Answers only from 16 SEBI and NSE documents on retail algo trading, research analysts and trading software.</p>
+    <span class="spend" id="spend" title="Total model spend on this server"></span>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="ask" aria-labelledby="ask-title">
+    <h1 id="ask-title">Describe what your business wants to do.</h1>
+    <p class="lede">You get the steps that make it compliant, what the rules forbid, and what the documents leave open, each tied to the page it comes from.</p>
+
+    <form id="form" class="ask-form">
+      <label for="scenario" class="visually-hidden">Scenario</label>
+      <textarea id="scenario" name="scenario" rows="5" required minlength="10" maxlength="4000"
+        placeholder="For example: a research analyst wants to sell a strategy whose logic is hidden from subscribers and that places orders for them automatically, through several brokers."></textarea>
+
+      <div class="examples" aria-label="Example scenarios">
+        <span class="examples-label">Try one:</span>
+        <button type="button" class="example" data-text="A stockbroker wants to let its retail clients run their own Python strategies through its trading API. What must it do?">Clients running their own Python strategies</button>
+        <button type="button" class="example" data-text="A research analyst wants to sell a strategy whose logic is hidden from subscribers and that places orders for them automatically, through several brokers. How can this be done compliantly?">Black-box strategy sold by a research analyst</button>
+        <button type="button" class="example" data-text="A fintech app with no SEBI registration wants to place orders for its users through a broker's API using one shared API key. Is this possible, and if not, what is the nearest compliant setup?">Unregistered fintech with one shared API key</button>
+      </div>
+
+      <div class="ask-actions">
+        <label class="cap" for="cap">Spend at most
+          <span class="cap-input"><span aria-hidden="true">$</span><input id="cap" name="cap" type="number" min="0.001" step="0.001" placeholder="0.05" inputmode="decimal"></span>
+          on this answer
+        </label>
+        <button type="submit" id="submit" class="primary">Draft a compliant plan</button>
+      </div>
+    </form>
+  </section>
+
+  <section id="progress" class="progress" hidden aria-live="polite">
+    <ol class="stages">
+      <li data-stage="analyze"><span class="stage-name">Reading the scenario</span><span class="stage-detail"></span></li>
+      <li data-stage="retrieve"><span class="stage-name">Finding the rules that apply</span><span class="stage-detail"></span></li>
+      <li data-stage="draft"><span class="stage-name">Drafting the plan</span><span class="stage-detail"></span></li>
+      <li data-stage="verify"><span class="stage-name">Checking every quote against its page</span><span class="stage-detail"></span></li>
+    </ol>
+    <p class="elapsed" id="elapsed"></p>
+  </section>
+
+  <section id="error" class="error" hidden role="alert"></section>
+
+  <article id="result" class="result" hidden>
+    <h2 class="result-title">Plan for this scenario</h2>
+    <p class="result-scenario" id="result-scenario"></p>
+
+    <section class="block" id="plan-block" aria-labelledby="plan-h">
+      <h3 id="plan-h">Steps to do it compliantly</h3>
+      <ol class="items plan" id="plan"></ol>
+    </section>
+
+    <section class="block forbidden" id="na-block" aria-labelledby="na-h">
+      <h3 id="na-h">Not allowed, and what to do instead</h3>
+      <ul class="items" id="not-allowed"></ul>
+    </section>
+
+    <section class="block open" id="oq-block" aria-labelledby="oq-h">
+      <h3 id="oq-h">Not settled by the documents</h3>
+      <ul class="questions" id="open-questions"></ul>
+    </section>
+
+    <section class="block relied" id="relied-block" aria-labelledby="relied-h">
+      <h3 id="relied-h">Where documents conflict, this answer relied on</h3>
+      <ul class="relied-list" id="relied"></ul>
+    </section>
+
+    <footer class="usage" id="usage"></footer>
+    <p class="disclaimer">An engineering exercise, not legal advice. Check each quote at its source before acting on it.</p>
+  </article>
+</main>
+
+<template id="item-tpl">
+  <li class="item">
+    <div class="item-body">
+      <p class="item-main"></p>
+      <p class="item-sub"></p>
+    </div>
+    <aside class="notes" aria-label="Sources"></aside>
+  </li>
+</template>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

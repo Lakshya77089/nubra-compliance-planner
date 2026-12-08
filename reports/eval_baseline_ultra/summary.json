@@ -1,0 +1,15 @@
+{
+  "n": 22,
+  "errors": 0,
+  "accuracy": 0.901667,
+  "quality": 0.921333,
+  "key_point_recall": 0.864394,
+  "citation_recall": 0.915152,
+  "category_ok": 1.0,
+  "hallucination_rate": 0.0,
+  "citation_precision": 1.0,
+  "cost_per_answer_usd": 0.015534,
+  "judge_cost_usd": 0.0,
+  "p50_ms": 72375,
+  "p95_ms": 197644
+}

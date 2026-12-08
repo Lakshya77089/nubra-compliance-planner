@@ -83,11 +83,15 @@ class Retriever:
             self.by_doc.setdefault(c.doc_id, []).append(c)
 
     # --- search -------------------------------------------------------------
-    def _search(self, queries: list[str]) -> dict[str, float]:
+    def _search(self, queries: list[str]) -> tuple[dict[str, float], list[str]]:
+        """Returns fused RRF scores over all queries, plus each query's own best chunk
+        (so every sub-topic of the scenario gets at least one slot in the context)."""
         k = self.cfg["per_query_k"]
         vectors = embed(queries, self.cfg["embedding_model"])
         fused: dict[str, float] = {}
+        per_query_best: list[str] = []
         for q, v in zip(queries, vectors):
+            own: dict[str, float] = {}
             ranked_lists = [self.table.search(v.tolist(), query_type="vector").limit(k).select(["chunk_id"]).to_list()]
             fq = _fts_safe(q)
             if fq:
@@ -97,12 +101,18 @@ class Retriever:
                     pass
             for results in ranked_lists:
                 for rank, row in enumerate(results):
-                    fused[row["chunk_id"]] = fused.get(row["chunk_id"], 0.0) + 1.0 / (RRF_K + rank + 1)
+                    cid = row["chunk_id"]
+                    fused[cid] = fused.get(cid, 0.0) + 1.0 / (RRF_K + rank + 1)
+                    own[cid] = own.get(cid, 0.0) + 1.0 / (RRF_K + rank + 1)
+            current = [c for c in sorted(own, key=own.get, reverse=True)
+                       if not self.registry.get(self.chunks[c].doc_id).is_superseded]
+            if current:
+                per_query_best.append(current[0])
         # in-force weighting: superseded documents rarely beat their successors
         for cid in fused:
             if self.registry.get(self.chunks[cid].doc_id).is_superseded:
                 fused[cid] *= self.cfg["superseded_penalty"]
-        return fused
+        return fused, list(dict.fromkeys(per_query_best))
 
     def _rerank(self, query: str, chunks: list[Chunk]) -> list[float]:
         if not chunks:
@@ -149,8 +159,9 @@ class Retriever:
 
     def retrieve_sync(self, scenario: str, queries: list[str], sub_questions: list[str]) -> RetrievalResult:
         qs = expand_queries([scenario, *queries])
-        fused = self._search(qs)
+        fused, per_query_best = self._search(qs)
         candidates = sorted(fused, key=fused.get, reverse=True)[: self.cfg["rerank_candidates"]]
+        candidates += [c for c in per_query_best if c not in candidates]
         cands = [self.chunks[c] for c in candidates]
         rerank_q = scenario + " " + " ".join(queries[:4])
         scores = self._rerank(rerank_q, cands)
@@ -160,7 +171,11 @@ class Retriever:
                 s -= 2.0  # still visible if nothing else matches, but rarely selected
             ranked.append(ScoredChunk(c, s))
         ranked.sort(key=lambda s: s.score, reverse=True)
-        selected = ranked[: self.cfg["final_k"]]
+        # coverage first: each query's best chunk, then the best remaining by rerank score
+        must = {c for c in per_query_best[: self.cfg["final_k"] // 2]}
+        selected = [s for s in ranked if s.chunk.chunk_id in must]
+        selected += [s for s in ranked if s.chunk.chunk_id not in must][: max(0, self.cfg["final_k"] - len(selected))]
+        selected.sort(key=lambda s: s.score, reverse=True)
         selected += self._amendments(selected, rerank_q)
         packed = self._pack(selected)
         unsupported = self._evidence(sub_questions, packed) if sub_questions else []

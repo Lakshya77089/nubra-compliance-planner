@@ -14,7 +14,8 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from planner.config import env_float, load_models, load_selected
@@ -24,7 +25,9 @@ from planner.observability import metrics
 from planner.observability.logging import request_id, setup_logging
 from planner.pipeline.planner import Planner
 from planner.pipeline.schemas import PlanRequest, PlanResponse
-from planner.registry import ROOT
+from planner.registry import ROOT, load_registry
+
+STATIC = Path(__file__).parent / "static"
 
 log = logging.getLogger("planner.api")
 
@@ -169,6 +172,20 @@ def create_app(planner: Planner | None = None) -> FastAPI:
 
         return StreamingResponse(events(), media_type="text/event-stream")
 
+    @app.get("/", include_in_schema=False)
+    async def home():
+        return FileResponse(STATIC / "index.html")
+
+    @app.get("/v1/documents/{filename}")
+    async def document(filename: str):
+        """The source document behind a citation (only the 16 registered files)."""
+        meta = load_registry().by_file(filename)
+        if meta is None:
+            return JSONResponse(error_body("not_found", "unknown document"), status_code=404)
+        media = "application/pdf" if filename.endswith(".pdf") else             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        return FileResponse(ROOT / "data" / "raw" / meta.file, media_type=media,
+                            headers={"Content-Disposition": f'inline; filename="{meta.file}"'})
+
     @app.get("/healthz")
     async def healthz():
         return {"status": "ok"}
@@ -181,6 +198,7 @@ def create_app(planner: Planner | None = None) -> FastAPI:
     async def prom():
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app
 
 

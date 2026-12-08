@@ -17,6 +17,8 @@ curl -s localhost:8000/v1/plan -H 'content-type: application/json' \
   -d '{"scenario":"A stockbroker wants to let its retail clients run their own Python strategies through its trading API. What must it do?"}'
 ```
 
+Open **http://localhost:8000** for the web app: live progress per pipeline step, the cited plan, and links that open each source document at the cited page.
+
 Other endpoints:
 - Swagger UI at `http://localhost:8000/docs`
 - `POST /v1/plan/stream`: server-sent events per pipeline step

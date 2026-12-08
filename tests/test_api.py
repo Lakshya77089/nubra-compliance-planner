@@ -106,3 +106,14 @@ async def test_auth(make_planner, monkeypatch):
         assert (await c.post("/v1/plan", json={"scenario": SCENARIO})).status_code == 401
         r = await c.post("/v1/plan", json={"scenario": SCENARIO}, headers={"X-API-Key": "k1"})
         assert r.status_code == 200
+
+
+async def test_frontend_and_documents(make_planner):
+    async with client(make_planner()) as c:
+        home = await c.get("/")
+        assert home.status_code == 200 and "Compliance Planner" in home.text
+        assert (await c.get("/static/app.js")).status_code == 200
+        doc = await c.get("/v1/documents/11_NSE_2026-04-30_Trading-Software-Circular.pdf")
+        assert doc.status_code == 200 and doc.headers["content-type"] == "application/pdf"
+        assert (await c.get("/v1/documents/..%2F.env")).status_code == 404
+        assert (await c.get("/v1/documents/secret.pdf")).status_code == 404
