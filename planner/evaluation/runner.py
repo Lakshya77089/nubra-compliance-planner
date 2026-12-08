@@ -107,7 +107,8 @@ async def evaluate(planner: Planner, scenarios: list[dict], selection: dict[str,
             s.cost_usd = resp["usage"]["cost_usd"]
             s.latency_ms = resp["usage"]["latency_ms"]
             results.append({"id": sc["id"], "score": s.to_dict(), "response": resp,
-                            "drop_reasons": r.trace.get("drop_reasons", [])})
+                            "drop_reasons": r.trace.get("drop_reasons", []),
+                            "dropped": r.trace.get("dropped", [])})
             return s
 
     scores = await asyncio.gather(*[one(sc) for sc in scenarios])

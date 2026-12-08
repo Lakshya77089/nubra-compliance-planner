@@ -173,7 +173,7 @@ class Planner:
             while len(self.answer_cache) > self.answer_cache_size:
                 self.answer_cache.popitem(last=False)
         return PlanResult(resp, usage, retrieval, analysis,
-                          trace={"drop_reasons": checker.drop_reasons})
+                          trace={"drop_reasons": checker.drop_reasons, "dropped": checker.dropped})
 
     @staticmethod
     def _draft_user(scenario: str, analysis: AnalyzeOut, retrieval: RetrievalResult, context: str) -> str:
@@ -204,10 +204,15 @@ class Planner:
                                    self.steps_cfg["verify"]["max_tokens"], usage, validate=validate)
         unsupported = {index[res.id] for res in r.value.results if not res.supported}
         for ci, cl in enumerate(claims):
-            kept = [cc for qi, cc in enumerate(cl.citations) if (ci, qi) not in unsupported]
-            for _ in range(len(cl.citations) - len(kept)):
+            kept = []
+            for qi, cc in enumerate(cl.citations):
+                if (ci, qi) not in unsupported:
+                    kept.append(cc)
+                    continue
                 checker.stats.citations_dropped += 1
                 checker.drop_reasons.append("judge_unsupported")
+                checker.dropped.append({"reason": "judge_unsupported", "claim": cl.text,
+                                        "quote": cc.citation.quote})
                 metrics.citations_dropped.labels(reason="judge_unsupported").inc()
             cl.citations = kept
         return r.model

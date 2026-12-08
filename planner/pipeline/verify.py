@@ -66,6 +66,7 @@ class CitationChecker:
         self.threshold = threshold
         self.stats = Verification()
         self.drop_reasons: list[str] = []
+        self.dropped: list[dict] = []  # details for debugging / the eval report
 
     def check(self, c: DraftCitation) -> CheckedCitation | None:
         self.stats.citations_checked += 1
@@ -79,16 +80,18 @@ class CitationChecker:
             if scored:
                 best = max(scored, key=lambda t: t[0])[1]
         if best is None:
-            return self._drop("quote_not_found" if chunk else "unknown_chunk")
+            return self._drop("quote_not_found" if chunk else "unknown_chunk", c)
         if self.registry.get(best.doc_id).is_superseded:
-            return self._drop("superseded_document")
+            return self._drop("superseded_document", c)
         quote = re.sub(r"\s+", " ", c.quote).strip()
         return CheckedCitation(Citation(document=best.document, page=best.page, quote=quote,
                                         section=best.section), best)
 
-    def _drop(self, reason: str) -> None:
+    def _drop(self, reason: str, c: DraftCitation | None = None) -> None:
         self.stats.citations_dropped += 1
         self.drop_reasons.append(reason)
+        if c is not None:
+            self.dropped.append({"reason": reason, "chunk_id": c.chunk_id, "quote": c.quote})
         metrics.citations_dropped.labels(reason=reason).inc()
         return None
 
