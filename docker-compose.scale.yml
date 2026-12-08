@@ -1,0 +1,64 @@
+# Horizontally scaled deployment: N planner replicas (each with WORKERS processes) behind
+# nginx, with rate limiters, the total budget, key benching, the answer cache and the
+# inbound limit shared through Redis.
+#
+#   docker compose -f docker-compose.scale.yml up --build --scale planner=3
+#
+# Serves on :8000 like docker-compose.yml. The plain `docker compose up` (one process,
+# no Redis) is unchanged.
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]   # spend survives a Redis restart
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  planner:
+    build: .
+    image: compliance-planner:latest
+    # no host port: reached only through the load balancer, so it can be scaled
+    expose:
+      - "8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      WORKERS: ${WORKERS:-1}                 # processes per replica; each loads the models
+      FORWARDED_ALLOW_IPS: "*"               # trust X-Forwarded-For from nginx (no host port)
+      PER_REQUEST_CAP_USD: ${PER_REQUEST_CAP_USD:-0.05}
+      TOTAL_BUDGET_USD: ${TOTAL_BUDGET_USD:-5.00}
+    volumes:
+      - ./config:/app/config
+      - ./eval:/app/eval
+      - ./reports:/app/reports
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/healthz').status==200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    restart: unless-stopped
+
+  lb:
+    image: nginx:1.27-alpine
+    ports:
+      - "8000:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      planner:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  redis-data:

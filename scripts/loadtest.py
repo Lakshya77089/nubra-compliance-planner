@@ -2,6 +2,10 @@
 
     python scripts/loadtest.py --n 25 --url http://localhost:8000
 
+Works the same against the scaled stack (docker-compose.scale.yml): requests go through
+nginx to every replica, and /v1/usage reports the shared Redis ledger, so the cost check
+still covers all replicas (provided nothing else is using the deployment meanwhile).
+
 Sends N different scenarios at once (eval scenarios with a numbered suffix, so the answer
 cache can't serve them) and reports status codes, latency percentiles, and whether the
 sum of per-request costs equals the increase in the server's total-spend ledger.

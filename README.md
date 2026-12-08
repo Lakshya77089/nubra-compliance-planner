@@ -145,7 +145,7 @@ python -m planner eval --eval eval/scenarios.jsonl          # -> reports/eval/{r
   - After the call, the reservation is replaced by the real cost.
   - If a cap would be crossed, the request fails with **402 `budget_exceeded`** before any money is spent.
   - Spend is persisted in `LEDGER_FILE`.
-  - The service runs as a single process, so the in-process lock is authoritative.
+  - By default the service runs as a single process, so the in-process lock is authoritative. With `REDIS_URL` set, the ledger lives in Redis instead (see "Scaling out").
 - **Errors:** every error body is `{"error": {"type", "message"}}`, with these statuses:
 
   | Status | Type |
@@ -168,6 +168,42 @@ python -m planner eval --eval eval/scenarios.jsonl          # -> reports/eval/{r
 | `MAX_INFLIGHT` | 64 | Requests beyond this get 503. |
 | `MODELS_CONFIG`, `SELECTED_CONFIG`, `PIPELINE_CONFIG` | `config/*.yaml` | Config file paths. |
 | `EVAL_JUDGE_MODEL` | (none) | Model id used as the eval judge. |
+| `REDIS_URL` | (empty) | Shared state for several workers/replicas (see below). Empty = in-process. |
+| `REDIS_PREFIX` | `planner:` | Prefix of every Redis key. |
+| `WORKERS` | 1 | Worker processes for `serve` (`--workers`). More than 1 requires `REDIS_URL`. |
+| `ANSWER_CACHE_TTL_S` | 86400 | Lifetime of an answer in the shared (Redis) answer cache. |
+
+### Scaling out
+
+```bash
+docker compose -f docker-compose.scale.yml up --build --scale planner=3   # WORKERS=2 for 2 processes per replica
+```
+
+This starts Redis, N planner replicas (no host port) and nginx on :8000. nginx re-resolves the replicas through Docker's DNS every 5 s and spreads requests across them, with buffering off so `/v1/plan/stream` still streams. The plain `docker compose up` is unchanged: one process, no Redis.
+
+With `REDIS_URL` set, this state is shared by every worker and replica:
+- **Per-model rate limits:** the 60-second request/token windows, so N replicas together stay under each provider's limit.
+- **Total budget:** spend plus in-flight reservations, checked and reserved atomically. Reservations expire, so a crashed worker cannot hold budget forever. `/v1/usage` reports the shared total.
+- **Benched API keys:** a key that got a 429 or 401 is benched for every replica.
+- **Answer cache:** keyed by a hash of the normalised scenario and the selected models, so a new `selected.yaml` never serves old answers. It expires after `ANSWER_CACHE_TTL_S`. Each process also keeps its in-process LRU as a front cache.
+- **Inbound limit:** `INBOUND_RPM_PER_KEY` is a sliding-window counter in Redis. API keys are hashed before they become Redis keys.
+
+Redis failures in the answer cache or the inbound limiter are logged and the request continues. `/healthz` pings Redis and returns 503 when Redis is unreachable.
+
+These stay per process:
+- **`MAX_INFLIGHT`:** counted per worker, so the cluster-wide limit is `MAX_INFLIGHT × workers × replicas`.
+- **Prometheus metrics:** each replica exposes its own. Scrape them per replica.
+- **Models:** each worker loads its own embedding and reranker models, which costs a few hundred MB of RAM per worker.
+
+`python -m planner serve --workers N` (or `WORKERS=N`) refuses N > 1 without `REDIS_URL`. Without it, every worker would apply the model rate limits and `TOTAL_BUDGET_USD` on its own, which multiplies both.
+
+**The bottleneck is the model providers, not the server.** A request spends almost all of its time waiting on LLM calls, and the shared limiters cap the whole cluster at each provider's RPM/TPM. More replicas add headroom for retrieval and reranking CPU, for streaming connections and for cache hits. They do not raise model throughput: for that you need more provider keys or higher provider limits.
+
+**Measured** (3 replicas, 25 parallel requests through nginx, real OpenRouter models; `reports/loadtest_scaled.json`):
+- 25 of 25 returned 200, p50 90 s, p95 145 s.
+- The sum of the response costs equals the shared ledger's increase ($0.098547).
+- Sampling Redis every 2 s, the busiest models peaked at exactly **16 requests in the 60 s window**, their configured limit, with all three replicas sending. Latency is about the same as one process (p50 83 s), which shows the provider limit is the bottleneck.
+- `python scripts/limiter_proof.py` proves the same with 3 OS processes against a real Redis: no window exceeded the RPM limit, and spend never passed the budget.
 
 ## Results (OpenRouter free models, reference prices)
 
@@ -214,6 +250,7 @@ The tests use a fake provider (`api: fake`) with configurable latency and inject
 - 25 parallel requests within RPM limits;
 - fallback when the primary model fails;
 - the optimizer choosing the cheapest passing combination and staying within its budget.
+- scale-out against an in-memory Redis (`fakeredis`): two app instances share the answer cache and the inbound limit, and Redis errors never fail a request.
 
 ## Layout
 

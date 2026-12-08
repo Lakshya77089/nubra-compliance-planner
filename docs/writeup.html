@@ -99,7 +99,7 @@
       <li>That used up super's per-minute budget, and super is the draft step's primary model.</li>
       <li>Every draft then timed out on super, spilled onto ultra, saturated it too, and failed.</li>
     </ul>
-    <b>Fix:</b> a call now queues for up to 120 s (configurable) before falling back, so one step's overflow can't starve another step. Second run: <b>25/25 succeeded</b>, p50 83 s and p95 94 s, all on the selected models. Summed per-request costs exactly equal the ledger increase ($0.095577). 8 upstream 429s were absorbed by key rotation. Separately, unit tests prove spend never exceeds the budget under 50 parallel requests, with the extras getting a clean 402.</li>
+    <b>Fix:</b> a call now queues for up to 120 s (configurable) before falling back, so one step's overflow can't starve another step. Second run: <b>25/25 succeeded</b>, p50 83 s and p95 94 s, all on the selected models. Summed per-request costs exactly equal the ledger increase ($0.095577). 8 upstream 429s were absorbed by key rotation. Separately, unit tests prove spend never exceeds the budget under 50 parallel requests, with the extras getting a clean 402. <b>Scale-out:</b> with <code>REDIS_URL</code> set, limiters, budget ledger and key benching are shared in Redis (atomic Lua); 3 replicas behind nginx served 25/25, each model peaking at exactly its 16 RPM limit.</li>
 </ul></li>
 </ul>
 
@@ -107,7 +107,7 @@
 <ul>
   <li>Split compound claims before judging, and calibrate the judge against human-labelled pairs, so correct steps stop turning into open questions.</li>
   <li>Make the optimizer latency-aware (a p95 cap), and stream draft tokens to the UI so steps appear while the draft is still being written.</li>
-  <li>Move limiter and ledger state to Redis so the service can run several workers.</li>
+  <li>Autoscale replicas on queue depth, and load-test the Redis setup at 100+ parallel requests with paid limits.</li>
   <li>Reserve capacity per step, so fallbacks spread across providers instead of queueing; split the draft step into parallel per-topic calls to cut p95.</li>
   <li>Grow the eval set to ~60 scenarios with a second annotator, and get a lawyer to review the answers to the amended scenarios.</li>
 </ul>
