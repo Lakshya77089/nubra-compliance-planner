@@ -26,7 +26,7 @@
 <body>
 
 <h1>Compliance Planner: write-up</h1>
-<p class="meta">Lakshya Sharma · AI Engineer Intern assignment, Nubra · repository: <span class="todo">GITHUB_URL</span> · runs with <code>docker compose up</code>, web UI at <code>localhost:8000</code></p>
+<p class="meta">Lakshya Sharma · AI Engineer Intern assignment, Nubra · repository: <a href="https://github.com/Lakshya77089/nubra-compliance-planner">github.com/Lakshya77089/nubra-compliance-planner</a> · runs with <code>docker compose up</code>, web UI at <code>localhost:8000</code></p>
 
 <h2>1. Pipeline, and how documents are prepared and found</h2>
 <p><b>Preparation (once, at image build).</b> The 16 files are checked against SHA-256 values in a hand-written registry (<code>config/documents.yaml</code>). The registry records each document's date, issuer, authority rank, whether it is in force, what superseded it (10&rarr;11, 13&rarr;14) and which clauses were amended (05/06 by the corrigendum 08; 01's dates by the glide path 02). I wrote this by hand because "which circular replaces which" is a legal judgement and there are only 16 files. PDFs are parsed page by page: repeated headers and footers are stripped, and so are the footnotes in 13/14 that hold repealed text. Word list numbering is rebuilt so a citation reads "Criterion 6" (DOCX has no pages). Text is cut into 1,102 chunks at clause boundaries, and no chunk crosses a page, so every chunk has exactly one citable page. Chunks go into LanceDB with bge-small embeddings and a BM25 index.</p>
