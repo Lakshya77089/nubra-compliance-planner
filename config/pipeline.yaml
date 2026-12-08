@@ -13,7 +13,7 @@ retrieval:
 # LLM steps the optimizer chooses models for. optional: step may be disabled (model: null).
 llm_steps:
   analyze: {max_tokens: 700,  optional: false}
-  draft:   {max_tokens: 2500, optional: false}
+  draft:   {max_tokens: 4000, optional: false}
   verify:  {max_tokens: 900,  optional: true}
 
 verification:

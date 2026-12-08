@@ -1,11 +1,16 @@
 # Models available to the pipeline. Add, remove or swap entries here; no code changes needed.
 # api: openai (any OpenAI-compatible Chat Completions endpoint) | anthropic (Messages API)
 #
-# Development set: OpenRouter free models (one key: OPENROUTER_API_KEY).
+# Development set: OpenRouter free models. OPENROUTER_API_KEY may hold several keys,
+# comma-separated; the gateway rotates across them and fails over on 429/401.
 # Free models bill $0, which would make every combination cost the same. So that the cost
 # search is meaningful during development, prices below are REFERENCE prices of comparable
 # paid models (assumed, not OpenRouter quotes). Replace them with your provider's real
 # prices; see models.example.yaml for paid OpenAI/Anthropic entries.
+# extra_body.reasoning.enabled=false: these models would otherwise spend output tokens on
+# hidden reasoning (and truncate the JSON answer at max_tokens).
+# Not used: gemma-4 free endpoints and particle-1 (frequently 429 "rate-limited upstream"
+# in the shared free pool), flint (reasoning cannot be disabled), toolcall (tools only).
 
 models:
   - id: nemotron-ultra
@@ -16,24 +21,27 @@ models:
     price_per_million_tokens: {input: 0.90, output: 3.60}
     limits: {requests_per_minute: 16, tokens_per_minute: 200000}
     timeout_s: 120
+    extra_body: {reasoning: {enabled: false}}
 
-  - id: gemma-31b
+  - id: nemotron-super
     api: openai
     base_url: https://openrouter.ai/api/v1
     api_key_env: OPENROUTER_API_KEY
-    model: google/gemma-4-31b-it:free
-    price_per_million_tokens: {input: 0.20, output: 0.60}
+    model: nvidia/nemotron-3.5-super-vl:free
+    price_per_million_tokens: {input: 0.30, output: 1.20}
     limits: {requests_per_minute: 16, tokens_per_minute: 200000}
     timeout_s: 90
+    extra_body: {reasoning: {enabled: false}}
 
-  - id: gemma-26b-a4b
+  - id: nemotron-nano
     api: openai
     base_url: https://openrouter.ai/api/v1
     api_key_env: OPENROUTER_API_KEY
-    model: google/gemma-4-26b-a4b-it:free
+    model: nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
     price_per_million_tokens: {input: 0.08, output: 0.30}
     limits: {requests_per_minute: 16, tokens_per_minute: 200000}
     timeout_s: 90
+    extra_body: {reasoning: {enabled: false}}
 
   - id: nemotron-lightning
     api: openai
@@ -43,6 +51,7 @@ models:
     price_per_million_tokens: {input: 0.05, output: 0.20}
     limits: {requests_per_minute: 16, tokens_per_minute: 200000}
     timeout_s: 60
+    extra_body: {reasoning: {enabled: false}}
 
   - id: lfm-1.7b
     api: openai

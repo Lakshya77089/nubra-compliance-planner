@@ -120,10 +120,11 @@ class Gateway:
         prompt_user = user
         n_calls_before = len(usage.calls)
         while True:
-            text = await self._call_once(step, m, system, prompt_user, max_tokens, usage, want_json, attempt)
-            if text is None:  # transient failure, retry with backoff
+            result = await self._call_once(step, m, system, prompt_user, max_tokens, usage, want_json, attempt)
+            if result is None:  # transient failure, retry with backoff
                 attempt += 1
                 continue
+            text, truncated = result
             try:
                 parsed = extract_json(text) if want_json else text
                 value = validate(parsed) if validate else parsed
@@ -143,7 +144,7 @@ class Gateway:
 
     async def _call_once(self, step, m: ModelConfig, system, user, max_tokens, usage: RequestUsage,
                          want_json, attempt) -> str | None:
-        """One provider call. Returns text, None to signal 'retry', or raises to fall back."""
+        """One provider call. Returns (text, truncated), None to signal 'retry', or raises to fall back."""
         s = self.settings
         prompt = system + user
         reservations = usage.reserve(self.worst_case_cost(m, prompt, max_tokens))
@@ -185,7 +186,9 @@ class Gateway:
         metrics.tokens.labels(model=m.id, kind="input").inc(comp.input_tokens)
         metrics.tokens.labels(model=m.id, kind="output").inc(comp.output_tokens)
         metrics.latency.labels(step=step, model=m.id).observe(latency / 1000)
-        return comp.text
+        if comp.truncated:
+            metrics.calls.labels(step=step, model=m.id, outcome="truncated").inc()
+        return comp.text, comp.truncated
 
 
 def _final_error(step: str, errors: list[Exception]) -> PlannerError:

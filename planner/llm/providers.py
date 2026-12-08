@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import time
 from dataclasses import dataclass
 from typing import Callable
 
@@ -18,6 +19,7 @@ class Completion:
     text: str
     input_tokens: int
     output_tokens: int
+    truncated: bool = False  # stopped at max_tokens
 
 
 def estimate_tokens(text: str) -> int:
@@ -46,12 +48,67 @@ def _raise_for_status(resp: httpx.Response) -> None:
             retry_after = float(ra) if ra else None
         except ValueError:
             retry_after = None
-        raise ProviderError("rate_limit", body, retryable=True, retry_after=retry_after)
+        raise ProviderError("rate_limit", body, retryable=True, retry_after=retry_after, status=429)
     if resp.status_code in (408, 409, 500, 502, 503, 504, 529):
-        raise ProviderError("server", f"HTTP {resp.status_code}: {body}", retryable=True)
+        raise ProviderError("server", f"HTTP {resp.status_code}: {body}", retryable=True, status=resp.status_code)
     # 400/401/403/404/422: our request or key is wrong for this model; retrying won't help,
-    # but another model in the fallback chain may work.
-    raise ProviderError("client", f"HTTP {resp.status_code}: {body}", retryable=False)
+    # but another key (401/402/403) or another model in the fallback chain may work.
+    raise ProviderError("client", f"HTTP {resp.status_code}: {body}", retryable=False, status=resp.status_code)
+
+
+class KeyPool:
+    """Several API keys for one provider, given as a comma-separated environment variable.
+
+    Calls rotate across healthy keys (spreads load over per-key quotas). A key that hits
+    429 is benched until its Retry-After (default 30 s); a key rejected with 401/402/403 is
+    benched for an hour. If another healthy key exists, those errors become retryable so
+    the gateway retries on the next key before falling back to another model."""
+
+    def __init__(self, keys: list[str]):
+        self.keys = keys
+        self._i = 0
+        self._bench: dict[str, float] = {}
+
+    def next(self) -> str:
+        if not self.keys:
+            return ""
+        now = time.monotonic()
+        for _ in range(len(self.keys)):
+            k = self.keys[self._i % len(self.keys)]
+            self._i += 1
+            if self._bench.get(k, 0) <= now:
+                return k
+        # every key benched: use the one that frees up first
+        return min(self.keys, key=lambda k: self._bench.get(k, 0))
+
+    def healthy_others(self, key: str) -> bool:
+        now = time.monotonic()
+        return any(k != key and self._bench.get(k, 0) <= now for k in self.keys)
+
+    def report(self, key: str, err: ProviderError) -> ProviderError:
+        if not key or len(self.keys) < 2:
+            return err
+        if err.kind == "rate_limit":
+            self._bench[key] = time.monotonic() + (err.retry_after or 30.0)
+        elif err.status in (401, 402, 403):
+            self._bench[key] = time.monotonic() + 3600
+        else:
+            return err
+        if self.healthy_others(key):
+            return ProviderError(err.kind, f"key rotated after {err.status or err.kind}", retryable=True,
+                                 retry_after=0.0, status=err.status)
+        return err
+
+
+_pools: dict[str, KeyPool] = {}
+
+
+def key_pool(m: ModelConfig) -> KeyPool:
+    raw = m.api_key()
+    pool = _pools.get(m.api_key_env)
+    if pool is None or pool.keys != [k.strip() for k in raw.split(",") if k.strip()]:
+        pool = _pools[m.api_key_env] = KeyPool([k.strip() for k in raw.split(",") if k.strip()])
+    return pool
 
 
 async def _openai(m: ModelConfig, system: str, user: str, max_tokens: int, want_json: bool) -> Completion:
@@ -65,15 +122,21 @@ async def _openai(m: ModelConfig, system: str, user: str, max_tokens: int, want_
     body.update(m.extra_body)
     if want_json and m.json_mode:
         body["response_format"] = {"type": "json_object"}
-    headers = {"Authorization": f"Bearer {m.api_key()}"} if m.api_key() else {}
+    pool = key_pool(m)
+    key = pool.next()
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
     resp = await http_client().post(m.base_url.rstrip("/") + "/chat/completions", json=body,
                                     headers=headers, timeout=m.timeout_s)
-    _raise_for_status(resp)
+    try:
+        _raise_for_status(resp)
+    except ProviderError as e:
+        raise pool.report(key, e) from None
     data = resp.json()
     if "error" in data and not data.get("choices"):
         raise ProviderError("server", str(data["error"])[:300], retryable=True)
     try:
-        text = data["choices"][0]["message"].get("content") or ""
+        choice = data["choices"][0]
+        text = choice["message"].get("content") or ""
     except (KeyError, IndexError) as e:
         raise ProviderError("bad_output", f"unexpected response shape: {e}", retryable=True)
     usage = data.get("usage") or {}
@@ -81,6 +144,7 @@ async def _openai(m: ModelConfig, system: str, user: str, max_tokens: int, want_
         text=text,
         input_tokens=int(usage.get("prompt_tokens") or estimate_tokens(system + user)),
         output_tokens=int(usage.get("completion_tokens") or estimate_tokens(text)),
+        truncated=choice.get("finish_reason") == "length",
     )
 
 
@@ -93,10 +157,15 @@ async def _anthropic(m: ModelConfig, system: str, user: str, max_tokens: int, wa
     }
     # Current Claude models reject sampling params; thinking blocks are skipped below.
     body.update(m.extra_body)
-    headers = {"x-api-key": m.api_key(), "anthropic-version": "2023-06-01"}
+    pool = key_pool(m)
+    key = pool.next()
+    headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
     base = (m.base_url or "https://api.anthropic.com/v1").rstrip("/")
     resp = await http_client().post(base + "/messages", json=body, headers=headers, timeout=m.timeout_s)
-    _raise_for_status(resp)
+    try:
+        _raise_for_status(resp)
+    except ProviderError as e:
+        raise pool.report(key, e) from None
     data = resp.json()
     text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
     usage = data.get("usage") or {}
@@ -104,6 +173,7 @@ async def _anthropic(m: ModelConfig, system: str, user: str, max_tokens: int, wa
         text=text,
         input_tokens=int(usage.get("input_tokens") or estimate_tokens(system + user)),
         output_tokens=int(usage.get("output_tokens") or estimate_tokens(text)),
+        truncated=data.get("stop_reason") == "max_tokens",
     )
 
 

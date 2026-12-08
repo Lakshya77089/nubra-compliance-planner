@@ -53,8 +53,10 @@ class Unauthorized(PlannerError):
 class ProviderError(Exception):
     """Internal: one failed provider call. kind decides retry/fallback behaviour."""
 
-    def __init__(self, kind: str, message: str, retryable: bool, retry_after: float | None = None):
+    def __init__(self, kind: str, message: str, retryable: bool, retry_after: float | None = None,
+                 status: int | None = None):
         super().__init__(f"{kind}: {message}")
         self.kind = kind  # rate_limit | server | timeout | client | bad_output
         self.retryable = retryable
         self.retry_after = retry_after
+        self.status = status

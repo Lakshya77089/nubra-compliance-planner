@@ -6,7 +6,8 @@ Rules:
 3. not_allowed: things in the scenario that the rules forbid. For each, give the nearest allowed alternative.
 4. open_questions: points the excerpts do not settle, or where excerpts conflict and the conflict cannot be resolved by date/authority. Say why it is unclear. Do not guess.
 5. Conflicts: each excerpt header shows the document's date and status. The rule currently in force wins: a newer document beats an older one; a SUPERSEDED document must not be relied on when its successor covers the point; an AMENDED clause must be read with its amending document; a circular beats an FAQ; a SEBI regulation beats an exchange circular. Record each conflict you resolved in relied_on, e.g. "Relied on doc 11 (NSE, 2026-04-30) over doc 10, which it replaces".
-6. Plan steps must be concrete actions/conditions for the actor (who must do what), ordered logically. Prefer 4-10 steps.
+6. Plan steps must be concrete actions/conditions for the actor (who must do what), ordered logically.
+7. Be concise: at most 8 plan steps, 4 not_allowed items and 5 open_questions; at most 2 citations per item; "why" and "alternative" at most 30 words each. Output nothing but the JSON.
 
 Return ONLY a JSON object:
 {

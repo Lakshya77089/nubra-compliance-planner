@@ -145,3 +145,36 @@ async def test_parallel_calls_respect_rpm():
     ok = [r for r in results if not isinstance(r, Exception)]
     assert len(ok) == 10  # only 10 fit in the minute; the rest fail cleanly instead of breaking the limit
     assert all(isinstance(r, RateLimited) for r in results if isinstance(r, Exception))
+
+
+def test_key_pool_rotates_and_benches():
+    from planner.llm.errors import ProviderError
+    from planner.llm.providers import KeyPool
+    pool = KeyPool(["k1", "k2", "k3"])
+    assert [pool.next() for _ in range(3)] == ["k1", "k2", "k3"]
+    e = pool.report("k1", ProviderError("client", "bad key", retryable=False, status=401))
+    assert e.retryable  # another healthy key exists -> retry on it
+    assert "k1" not in [pool.next() for _ in range(4)]
+    pool.report("k2", ProviderError("rate_limit", "429", retryable=True, retry_after=60, status=429))
+    assert {pool.next() for _ in range(3)} == {"k3"}
+    single = KeyPool(["only"])
+    err = ProviderError("client", "bad", retryable=False, status=401)
+    assert single.report("only", err) is err
+
+
+async def test_key_rotation_over_http():
+    import httpx
+    import respx
+    from planner.config import ModelConfig
+    from planner.llm.providers import call_model
+    import os
+    os.environ["ROT_KEYS"] = "bad,good"
+    m = ModelConfig(id="r", api="openai", base_url="https://x.test/v1", api_key_env="ROT_KEYS", model="m")
+    ok = {"choices": [{"message": {"content": "{}"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 1}}
+    with respx.mock:
+        respx.post("https://x.test/v1/chat/completions").mock(
+            side_effect=lambda req: httpx.Response(401, json={"error": "no"}) if req.headers["authorization"] == "Bearer bad"
+            else httpx.Response(200, json=ok))
+        gw = Gateway({"r": m}, FAST)
+        r = await gw.run("draft", ["r"], "s", "u", 10, usage(None))
+    assert r.model == "r"

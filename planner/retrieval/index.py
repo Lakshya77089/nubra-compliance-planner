@@ -13,7 +13,8 @@ from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
 
-import lancedb
+os.environ.setdefault("LANCE_LOG", "error")  # silence Rust-side deprecation warnings
+import lancedb  # noqa: E402
 import numpy as np
 import pyarrow as pa
 
