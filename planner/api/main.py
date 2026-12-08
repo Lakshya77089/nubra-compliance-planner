@@ -3,6 +3,7 @@ request ids, JSON error envelope, POST /v1/plan (+ SSE stream), /metrics, /healt
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -18,9 +19,16 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
+from planner import state as shared
 from planner.config import env_float, load_models, load_selected
 from planner.llm.errors import Overloaded, PlannerError, RateLimited, Unauthorized
 from planner.llm.ledger import Ledger
+
+try:
+    from planner.llm.ledger import make_total_ledger
+except ImportError:  # pragma: no cover - until the Redis ledger lands
+    def make_total_ledger(budget_usd, state_file):
+        return Ledger(budget_usd, "total budget", state_file=state_file)
 from planner.observability import metrics
 from planner.observability.logging import request_id, setup_logging
 from planner.pipeline.planner import Planner
@@ -37,13 +45,14 @@ def error_body(type_: str, message: str) -> dict:
 
 
 class InboundLimiter:
-    """Per-API-key requests-per-minute limit on our own API (protects the shared budget)."""
+    """Per-API-key requests-per-minute limit on our own API (protects the shared budget).
+    In-process sliding window; used when REDIS_URL is not set (one server process)."""
 
     def __init__(self, rpm: int):
         self.rpm = rpm
         self.hits: dict[str, deque] = defaultdict(deque)
 
-    def check(self, key: str) -> None:
+    async def check(self, key: str) -> None:
         now = time.monotonic()
         q = self.hits[key]
         while q and now - q[0] > 60:
@@ -54,12 +63,52 @@ class InboundLimiter:
         q.append(now)
 
 
+# Sliding-window estimate over two fixed 60 s windows (current count + previous count
+# weighted by how much of it still overlaps the last 60 s). Check and increment in one
+# script, so concurrent workers can never both take the last slot.
+_INBOUND_LUA = """
+local cur = tonumber(redis.call('GET', KEYS[1]) or '0')
+local prev = tonumber(redis.call('GET', KEYS[2]) or '0')
+if prev * tonumber(ARGV[1]) + cur >= tonumber(ARGV[2]) then return 0 end
+redis.call('INCR', KEYS[1])
+redis.call('PEXPIRE', KEYS[1], ARGV[3])
+return 1
+"""
+
+
+class RedisInboundLimiter:
+    """The same limit, shared by every worker/replica through Redis. Fails open: if Redis
+    is unreachable the request is let through (the budget ledger still protects spend)."""
+
+    WINDOW_S = 60
+
+    def __init__(self, rpm: int):
+        self.rpm = rpm
+
+    async def check(self, key: str) -> None:
+        now = time.time()
+        idx = int(now // self.WINDOW_S)
+        weight = 1 - (now - idx * self.WINDOW_S) / self.WINDOW_S
+        # hash the caller: API keys are secrets and must not appear in Redis key names
+        caller = hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
+        k_cur, k_prev = (shared.key("inbound", caller, str(i)) for i in (idx, idx - 1))
+        try:
+            ok = await shared.async_client().eval(_INBOUND_LUA, 2, k_cur, k_prev, weight, self.rpm,
+                                                  2 * self.WINDOW_S * 1000)
+        except Exception as e:
+            log.warning("inbound limiter unavailable, allowing request", extra={"error": str(e)[:200]})
+            return
+        if not int(ok):
+            raise RateLimited(f"more than {self.rpm} requests per minute for this API key",
+                              retry_after=max(1.0, (idx + 1) * self.WINDOW_S - now))
+
+
 def build_planner() -> Planner:
     from planner.retrieval.retriever import Retriever
     models = load_models()
     state = Path(os.environ.get("LEDGER_FILE", ROOT / "data" / "ledger.json"))
     state.parent.mkdir(parents=True, exist_ok=True)
-    total = Ledger(env_float("TOTAL_BUDGET_USD", 5.0), "total budget", state_file=state)
+    total = make_total_ledger(env_float("TOTAL_BUDGET_USD", 5.0), state)
     retriever = Retriever()
     retriever.warm_up()  # load embedding + reranker models before the first request
     return Planner(models, load_selected(models), retriever, global_ledger=total,
@@ -76,16 +125,17 @@ def create_app(planner: Planner | None = None) -> FastAPI:
     app = FastAPI(title="Compliance Planner", version="1.0.0", lifespan=lifespan)
     app.state.planner = planner
     api_keys = {k.strip() for k in os.environ.get("SERVICE_API_KEYS", "").split(",") if k.strip()}
-    max_inflight = int(os.environ.get("MAX_INFLIGHT", "64"))
-    inbound = InboundLimiter(int(os.environ.get("INBOUND_RPM_PER_KEY", "600")))
+    max_inflight = int(os.environ.get("MAX_INFLIGHT", "64"))  # per worker process
+    rpm = int(os.environ.get("INBOUND_RPM_PER_KEY", "600"))
+    inbound = RedisInboundLimiter(rpm) if shared.enabled() else InboundLimiter(rpm)
     state = {"inflight": 0}
 
-    def admit(request: Request) -> None:
+    async def admit(request: Request) -> None:
         key = request.headers.get("x-api-key", "")
         if api_keys and key not in api_keys:
             raise Unauthorized("missing or invalid X-API-Key")
         caller = key or (request.client.host if request.client else "anon")
-        inbound.check(caller)
+        await inbound.check(caller)
         if state["inflight"] >= max_inflight:
             raise Overloaded(f"server busy ({max_inflight} requests in flight); retry shortly")
 
@@ -122,7 +172,7 @@ def create_app(planner: Planner | None = None) -> FastAPI:
 
     @app.post("/v1/plan", response_model=PlanResponse, response_model_exclude_none=False)
     async def plan(body: PlanRequest, request: Request):
-        admit(request)
+        await admit(request)
         state["inflight"] += 1
         metrics.inflight.inc()
         t0 = time.perf_counter()
@@ -143,7 +193,7 @@ def create_app(planner: Planner | None = None) -> FastAPI:
     async def plan_stream(body: PlanRequest, request: Request):
         """Server-sent events: progress per pipeline step, then the final result
         (event: result) or an error (event: error) using the same JSON shapes."""
-        admit(request)
+        await admit(request)
         queue: asyncio.Queue = asyncio.Queue()
 
         async def on_event(name: str, data: dict) -> None:
@@ -191,11 +241,23 @@ def create_app(planner: Planner | None = None) -> FastAPI:
 
     @app.get("/healthz")
     async def healthz():
-        return {"status": "ok"}
+        if not shared.enabled():
+            return {"status": "ok"}
+        try:
+            await asyncio.wait_for(shared.async_client().ping(), timeout=2)
+        except Exception as e:
+            # without Redis this replica cannot see the shared budget or limits: report
+            # unhealthy so the orchestrator / load balancer can act on it
+            return JSONResponse({"status": "degraded", "redis": f"error: {type(e).__name__}"},
+                                status_code=503)
+        return {"status": "ok", "redis": "ok"}
 
     @app.get("/v1/usage")
     async def usage():
-        return app.state.planner.global_ledger.snapshot()
+        ledger = app.state.planner.global_ledger
+        if shared.enabled():  # Redis-backed ledger: blocking round trip, keep it off the loop
+            return await asyncio.to_thread(ledger.snapshot)
+        return ledger.snapshot()
 
     @app.get("/metrics")
     async def prom():

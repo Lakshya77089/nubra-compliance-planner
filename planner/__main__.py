@@ -28,9 +28,22 @@ def cmd_ingest(_):
 
 
 def cmd_serve(a):
+    from planner import state
+    workers = a.workers if a.workers is not None else int(os.environ.get("WORKERS", "1") or 1)
+    if workers < 1:
+        sys.exit("serve: --workers/WORKERS must be at least 1")
+    if workers > 1 and not state.enabled():
+        # Without Redis the rate limiters, the total-budget ledger, key benching, the answer
+        # cache and the inbound limit live in each process: N workers would each allow the
+        # full provider rate and each spend up to TOTAL_BUDGET_USD.
+        sys.exit(f"serve: {workers} workers need shared state, but REDIS_URL is not set. Without it "
+                 "every worker keeps its own rate limiters and budget ledger, so the model rate "
+                 "limits and TOTAL_BUDGET_USD would be multiplied by the number of workers. Set "
+                 "REDIS_URL (see docker-compose.scale.yml) or run with --workers 1.")
     import uvicorn
-    # one worker: rate limiters and the budget ledger live in this process
-    uvicorn.run("planner.api.main:app_factory", factory=True, host=a.host, port=a.port, workers=1)
+    # Each worker is a separate process that loads its own embedding + reranker models
+    # (a few hundred MB of RAM per worker).
+    uvicorn.run("planner.api.main:app_factory", factory=True, host=a.host, port=a.port, workers=workers)
 
 
 def cmd_plan(a):
@@ -58,6 +71,8 @@ def main(argv=None):
     s = sub.add_parser("serve", help="run the HTTP API")
     s.add_argument("--host", default="0.0.0.0")
     s.add_argument("--port", type=int, default=8000)
+    s.add_argument("--workers", type=int, default=None,
+                   help="worker processes (default: WORKERS env or 1); >1 requires REDIS_URL")
     s.set_defaults(fn=cmd_serve)
     s = sub.add_parser("plan", help="answer one scenario from the command line")
     s.add_argument("scenario")

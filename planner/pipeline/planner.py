@@ -5,13 +5,17 @@
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+import os
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Awaitable, Callable
 
+from planner import state
 from planner.config import ModelConfig, StepChoice, env_float, load_pipeline
 from planner.llm.errors import BudgetExceeded, PlannerError
 from planner.llm.gateway import Gateway
@@ -81,10 +85,9 @@ class Planner:
         t0 = time.perf_counter()
         cache_key = None
         if self.answer_cache_size and selection is None:
-            cache_key = " ".join(scenario.lower().split())
-            hit = self.answer_cache.get(cache_key)
+            cache_key = self._cache_key(scenario)
+            hit = await self._cache_get(cache_key)
             if hit is not None:
-                self.answer_cache.move_to_end(cache_key)
                 resp = hit.model_copy(deep=True)
                 resp.usage = resp.usage.model_copy(update={
                     "cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0, "cached": True,
@@ -169,11 +172,62 @@ class Planner:
             verification=stats,
         )
         if cache_key is not None:
-            self.answer_cache[cache_key] = resp
-            while len(self.answer_cache) > self.answer_cache_size:
-                self.answer_cache.popitem(last=False)
+            await self._cache_put(cache_key, resp)
         return PlanResult(resp, usage, retrieval, analysis,
                           trace={"drop_reasons": checker.drop_reasons, "dropped": checker.dropped})
+
+    # ---- answer cache: in-process LRU, plus Redis (shared by all workers) when enabled ----
+
+    def _selection_fingerprint(self) -> str:
+        """The models each step would use, so a changed selected.yaml (or a changed model
+        behind an id) never serves an answer produced by the old selection."""
+        sel = {step: [[m, self.models[m].api, self.models[m].model] if m in self.models else [m]
+                      for m in choice.chain()]
+               for step, choice in sorted(self.selected.items())}
+        return json.dumps(sel, sort_keys=True)
+
+    def _cache_key(self, scenario: str) -> str:
+        normalised = " ".join(scenario.lower().split())
+        raw = self._selection_fingerprint() + "\n" + normalised
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    def _lru_put(self, key: str, resp: PlanResponse) -> None:
+        self.answer_cache[key] = resp
+        self.answer_cache.move_to_end(key)
+        while len(self.answer_cache) > self.answer_cache_size:
+            self.answer_cache.popitem(last=False)
+
+    async def _cache_get(self, key: str) -> PlanResponse | None:
+        hit = self.answer_cache.get(key)
+        if hit is not None:
+            self.answer_cache.move_to_end(key)
+            return hit
+        if not state.enabled():
+            return None
+        try:
+            raw = await state.async_client().get(state.key("answer", key))
+        except Exception as e:  # a cache must never fail a request
+            log.warning("answer cache read failed", extra={"error": str(e)[:200]})
+            return None
+        if raw is None:
+            return None
+        try:
+            hit = PlanResponse.model_validate_json(raw)
+        except Exception as e:  # e.g. written by an older schema: treat as a miss
+            log.warning("answer cache entry unreadable", extra={"error": str(e)[:200]})
+            return None
+        self._lru_put(key, hit)
+        return hit
+
+    async def _cache_put(self, key: str, resp: PlanResponse) -> None:
+        self._lru_put(key, resp)
+        if not state.enabled():
+            return
+        ttl = int(os.environ.get("ANSWER_CACHE_TTL_S", "86400"))
+        try:
+            await state.async_client().set(state.key("answer", key), resp.model_dump_json(), ex=ttl)
+        except Exception as e:
+            log.warning("answer cache write failed", extra={"error": str(e)[:200]})
 
     @staticmethod
     def _draft_user(scenario: str, analysis: AnalyzeOut, retrieval: RetrievalResult, context: str) -> str:
