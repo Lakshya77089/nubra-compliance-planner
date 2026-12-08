@@ -1,0 +1,23 @@
+baseline   n= 6 q=0.735 halluc=0.00 $0.01532/ans errors=1 {'analyze': 'nemotron-ultra', 'draft': 'nemotron-ultra', 'verify': 'nemotron-ultra'}
+screen     n= 6 q=0.786 halluc=0.00 $0.00398/ans errors=0 {'analyze': 'nemotron-ultra', 'draft': 'nemotron-lightning', 'verify': 'nemotron-ultra'}
+screen     n= 6 q=0.832 halluc=0.02 $0.00704/ans errors=0 {'analyze': 'nemotron-ultra', 'draft': 'nemotron-super', 'verify': 'nemotron-ultra'}
+screen     n= 6 q=0.842 halluc=0.00 $0.00553/ans errors=0 {'analyze': 'nemotron-ultra', 'draft': 'nemotron-super', 'verify': None}
+screen     n= 6 q=0.841 halluc=0.00 $0.00396/ans errors=0 {'analyze': 'nemotron-lightning', 'draft': 'nemotron-super', 'verify': None}
+halving    n=10 q=0.894 halluc=0.00 $0.00377/ans errors=0 {'analyze': 'nemotron-lightning', 'draft': 'nemotron-super', 'verify': None}
+halving    n=10 q=0.900 halluc=0.00 $0.00534/ans errors=0 {'analyze': 'nemotron-ultra', 'draft': 'nemotron-super', 'verify': None}
+halving    n=10 q=0.872 halluc=0.01 $0.00684/ans errors=0 {'analyze': 'nemotron-ultra', 'draft': 'nemotron-super', 'verify': 'nemotron-ultra'}
+{
+  "selected": {
+    "analyze": "nemotron-lightning",
+    "draft": "nemotron-super",
+    "verify": null
+  },
+  "met_quality_bar": true,
+  "quality": 0.8941333333333332,
+  "evaluated_on": 10,
+  "optimizer_spend_usd": 0.073683,
+  "combinations_tried": 5,
+  "search_space": 36,
+  "cache_hits": 109,
+  "duration_s": 269
+}

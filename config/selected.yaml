@@ -1,6 +1,24 @@
-# Interim selection, chosen for speed (measured: draft 24 s on nemotron-super vs 54 s on
-# nemotron-ultra), until `python -m planner optimize` is run.
+generated: '2026-12-08'
+min_quality: 0.8
+met_quality_bar: true
+quality: 0.8941333333333332
+evaluated_on: 10
+optimizer_spend_usd: 0.073683
+combinations_tried: 5
+search_space: 36
+cache_hits: 109
+duration_s: 269
 steps:
-  analyze: {model: nemotron-lightning, fallbacks: [nemotron-super, nemotron-ultra]}
-  draft:   {model: nemotron-super, fallbacks: [nemotron-ultra, nemotron-nano]}
-  verify:  {model: nemotron-super, fallbacks: [nemotron-lightning, nemotron-ultra]}
+  analyze:
+    model: nemotron-lightning
+    fallbacks:
+    - nemotron-super
+    - nemotron-ultra
+  draft:
+    model: nemotron-super
+    fallbacks:
+    - nemotron-ultra
+    - nemotron-lightning
+  verify:
+    model: null
+    fallbacks: []

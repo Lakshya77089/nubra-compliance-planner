@@ -22,3 +22,10 @@ verification:
 
 evaluation:
   judge_model: null   # a model id from models.yaml; fixed across all combinations. null = keyword scoring only
+
+gateway:
+  max_retries: 2            # per model, transient errors (429/5xx/timeout)
+  backoff_base_s: 0.5
+  backoff_max_s: 8.0
+  limiter_max_wait_s: 120   # queue this long for a model at its RPM/TPM limit before falling back
+  json_repair_retries: 1

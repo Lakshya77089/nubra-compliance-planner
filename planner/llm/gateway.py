@@ -41,8 +41,19 @@ class GatewaySettings:
     max_retries: int = 2           # per model, for transient errors
     backoff_base_s: float = 0.5
     backoff_max_s: float = 8.0
-    limiter_max_wait_s: float = 20.0
+    # How long a call queues for a saturated model before falling back. Too short and one
+    # step's overflow spills onto (and starves) the next step's primary model.
+    limiter_max_wait_s: float = 120.0
     json_repair_retries: int = 1
+
+    @classmethod
+    def from_config(cls) -> "GatewaySettings":
+        try:
+            from planner.config import load_pipeline
+            cfg = load_pipeline().get("gateway") or {}
+        except (OSError, KeyError):
+            cfg = {}
+        return cls(**{k: v for k, v in cfg.items() if k in cls.__dataclass_fields__})
 
 
 @dataclass
@@ -70,7 +81,7 @@ class Gateway:
     def __init__(self, models: dict[str, ModelConfig], settings: GatewaySettings | None = None,
                  cache: ResponseCache | None = None):
         self.models = models
-        self.settings = settings or GatewaySettings()
+        self.settings = settings or GatewaySettings.from_config()
         self.cache = cache  # only the optimizer sets this
         self.limiters = {mid: RateLimiter(m.limits.requests_per_minute, m.limits.tokens_per_minute)
                          for mid, m in models.items()}
