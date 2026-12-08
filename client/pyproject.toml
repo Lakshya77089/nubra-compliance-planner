@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nubra-client"
+version = "1.0.0"
+description = "Typed Python client (sync + async) for the Compliance Planner API"
+requires-python = ">=3.9"
+dependencies = ["httpx>=0.25", "pydantic>=2.0"]
+
+[project.optional-dependencies]
+test = ["pytest>=7", "pytest-asyncio>=0.21", "respx>=0.20"]
+
+[tool.setuptools]
+packages = ["nubra_client"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
