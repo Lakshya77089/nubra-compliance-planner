@@ -25,6 +25,7 @@ from typing import Any, Callable
 from planner.config import ModelConfig
 from planner.llm.errors import (BudgetExceeded, PlannerError, ProviderError, RateLimited,
                                 UpstreamError, UpstreamTimeout)
+from planner.llm.cache import CachedCall, ResponseCache
 from planner.llm.ledger import CallRecord, RequestUsage
 from planner.llm.limiter import LimiterTimeout, RateLimiter
 from planner.llm.providers import call_model, estimate_tokens
@@ -66,9 +67,11 @@ def extract_json(text: str) -> Any:
 
 
 class Gateway:
-    def __init__(self, models: dict[str, ModelConfig], settings: GatewaySettings | None = None):
+    def __init__(self, models: dict[str, ModelConfig], settings: GatewaySettings | None = None,
+                 cache: ResponseCache | None = None):
         self.models = models
         self.settings = settings or GatewaySettings()
+        self.cache = cache  # only the optimizer sets this
         self.limiters = {mid: RateLimiter(m.limits.requests_per_minute, m.limits.tokens_per_minute)
                          for mid, m in models.items()}
 
@@ -99,9 +102,23 @@ class Gateway:
         if m.max_output_tokens:
             max_tokens = min(max_tokens, m.max_output_tokens)
         s = self.settings
+        if self.cache is not None:
+            key = self.cache.key(step, m.id, system, user, max_tokens)
+            hit = self.cache.get(key)
+            if hit is not None:
+                try:
+                    parsed = extract_json(hit.text) if want_json else hit.text
+                    value = validate(parsed) if validate else parsed
+                    usage.calls.append(CallRecord(step, m.id, hit.input_tokens, hit.output_tokens,
+                                                  m.cost(hit.input_tokens, hit.output_tokens), hit.latency_ms,
+                                                  ok=True, cached=True))
+                    return StepResult(value=value, text=hit.text, model=m.id)
+                except (ValueError, TypeError):
+                    pass  # stale/invalid entry: call the model again
         repairs_left = s.json_repair_retries
         attempt = 0
         prompt_user = user
+        n_calls_before = len(usage.calls)
         while True:
             text = await self._call_once(step, m, system, prompt_user, max_tokens, usage, want_json, attempt)
             if text is None:  # transient failure, retry with backoff
@@ -110,6 +127,11 @@ class Gateway:
             try:
                 parsed = extract_json(text) if want_json else text
                 value = validate(parsed) if validate else parsed
+                if self.cache is not None:
+                    ok_calls = [c for c in usage.calls[n_calls_before:] if c.ok and c.model == m.id]
+                    self.cache.put(key, CachedCall(text, sum(c.input_tokens for c in ok_calls),
+                                                   sum(c.output_tokens for c in ok_calls),
+                                                   sum(c.latency_ms for c in ok_calls)))
                 return StepResult(value=value, text=text, model=m.id)
             except (ValueError, TypeError) as e:
                 metrics.bad_outputs.labels(step=step, model=m.id).inc()

@@ -10,3 +10,5 @@ data/index/
 /*.zip
 /*.pdf
 data/models/
+data/optimize_cache.db
+data/ledger.json

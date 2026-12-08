@@ -18,3 +18,6 @@ llm_steps:
 
 verification:
   quote_match_threshold: 88   # rapidfuzz partial_ratio needed for a quote to count as found on the page
+
+evaluation:
+  judge_model: null   # a model id from models.yaml; fixed across all combinations. null = keyword scoring only

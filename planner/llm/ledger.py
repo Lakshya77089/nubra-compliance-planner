@@ -108,6 +108,7 @@ class CallRecord:
     latency_ms: float
     ok: bool
     error: str | None = None
+    cached: bool = False  # served from the optimizer's cache: reported cost, not billed again
 
 
 @dataclass
