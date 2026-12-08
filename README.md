@@ -1,0 +1,208 @@
+# Compliance Planner
+
+Given a business scenario about algorithmic trading in India, the service proposes a **compliant way to do it** using only the 16 SEBI/NSE documents in `data/raw/`:
+
+- **plan**: steps with the rule behind each one, cited as document, page and verbatim quote.
+- **not_allowed**: what the rules forbid, with the nearest allowed alternative.
+- **open_questions**: what the documents don't settle. The service never guesses.
+
+*Engineering exercise, not legal advice.*
+
+## Quick start
+
+```bash
+cp .env.example .env          # add your model keys (see "Models")
+docker compose up --build     # builds the index into the image, serves on :8000
+curl -s localhost:8000/v1/plan -H 'content-type: application/json' \
+  -d '{"scenario":"A stockbroker wants to let its retail clients run their own Python strategies through its trading API. What must it do?"}'
+```
+
+Other endpoints:
+- Swagger UI at `http://localhost:8000/docs`
+- `POST /v1/plan/stream`: server-sent events per pipeline step
+- `GET /metrics`: Prometheus metrics
+- `GET /v1/usage`: total spend
+- `GET /healthz`: health check
+
+Optional dashboards: `docker compose --profile observability up` starts Grafana on :3000 and Prometheus on :9090.
+
+## Architecture
+
+```
+            ┌──────────── API (FastAPI): auth · per-key rate limit · overload 503 · request ids · JSON errors ────────────┐
+scenario ──►│ analyze (LLM) ─► retrieve (no LLM) ─► draft (LLM) ─► verify (quote check + optional LLM judge) ─► repair │──► JSON
+            └─────────────────────────────▲──────────────────────────────────────▲───────────────────────────────────────┘
+                                          │                                      │
+     indexing (build time):               │                  Model Gateway: provider adapters · RPM+TPM limiter per model ·
+     checksum validation ─► PDF/DOCX parse│                  retries + backoff · timeouts · fallback chain · cost ledger
+     ─► header/footnote strip ─► clause   │                  (reserve worst case → settle actual; per-request cap + total budget)
+     chunks ─► bge-small embeddings ─► LanceDB (vector + BM25 full-text + metadata)
+```
+
+| Component | What it does | Why |
+|---|---|---|
+| `config/documents.yaml` | Records each document's checksum, date, issuer, authority rank, in-force status, superseded-by, and clause-level amendments. | It encodes "the rule currently in force wins". There are only 16 documents, and supersession is a legal judgement, so it is hand-curated. |
+| Ingestion (`planner/ingest`) | Extracts page-exact text, strips repeated headers and footers, and drops footnotes holding repealed text (docs 13/14). Chunks are cut at clause boundaries and never cross a page. DOCX list numbering is rebuilt so citations read "Criterion 6". | Citations need a real page and a real quote. |
+| Retrieval (`planner/retrieval`) | Runs LanceDB vector search and BM25 per query, then: RRF fusion → penalty for superseded documents → cross-encoder rerank → amendment linking (an amended clause pulls in its amending document) → token-budget packing → evidence check. | BM25 catches exact regulatory terms; embeddings catch paraphrases. Reranking keeps the expensive LLM context small. |
+| `analyze` step | Turns the scenario into actors, sub-questions and search queries in the regulators' wording. | Better recall. |
+| `draft` step | Returns plan JSON that cites a `chunk_id` plus a verbatim quote. The code fills in document, page and section. | The model can't invent page numbers. |
+| `verify` + repair | A deterministic fuzzy check confirms each quote appears in the cited chunk; citations to superseded documents are dropped. An optional LLM judge checks that each quote supports its claim. If most claims fail, the answer is re-drafted once. Claims left without a citation become open questions. | Hallucination control. |
+| Gateway (`planner/llm`) | Handles retries, fallback, rate limits and budgets. See "Concurrency, failure and cost". | Assignment §4.3. |
+| Optimizer (`planner/optimize`) | Searches for the cheapest model per step that meets the quality bar. See "Choosing models automatically". | Assignment §4.2. |
+
+**Conflict handling.** Superseded documents (10 → 11, 13 → 14) are penalised in retrieval and their citations are dropped in verification. Amended clauses (05/06 amended by 08; 01's dates extended by 02) are shown to the model with an `AMENDED` tag, and the amending text is always retrieved alongside. The prompt states the precedence rules:
+- newer beats older;
+- a regulation beats a circular, which beats an FAQ.
+
+The answer lists the conflicts it resolved in `relied_on`.
+
+**Word documents** (06, 07) have no pages. Their citations carry `"page": null` plus `"section": "Criterion 6"`.
+
+## Models
+
+Models are configured in `config/models.yaml`. Adding or swapping one is a config change only:
+
+```yaml
+models:
+  - id: small-fast                 # your name for it
+    api: openai                    # openai (any Chat Completions endpoint) | anthropic (Messages API)
+    base_url: https://.../v1
+    api_key_env: SMALL_FAST_KEY    # key is read from this environment variable
+    model: provider-model-name
+    price_per_million_tokens: {input: 0.15, output: 0.60}
+    limits: {requests_per_minute: 60, tokens_per_minute: 100000}
+    # optional:
+    timeout_s: 60
+    json_mode: false               # send response_format=json_object (OpenAI-compatible only)
+    max_output_tokens: null        # provider ceiling
+    send_temperature: true         # set false for models that reject sampling params
+    extra_body: {}                 # merged into the request body, e.g. {output_config: {effort: low}}
+```
+
+Configurations provided:
+- **`config/models.yaml`:** OpenRouter free models, used during development. Needs `OPENROUTER_API_KEY`. Free models bill $0, so the file uses *reference* prices to keep the cost search meaningful. Replace them with real prices.
+- **`config/models.example.yaml`:** OpenAI, Anthropic and local Ollama entries. Select it with `MODELS_CONFIG=config/models.example.yaml`.
+
+`config/selected.yaml`, written by `optimize`, holds the model chain for each step: a primary model plus fallbacks. Until you run `optimize`, every step uses the cheapest configured model, so the service always starts. Model ids in `selected.yaml` that are no longer configured are ignored.
+
+## Running locally (without Docker)
+
+```bash
+python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt && pip install ./client
+python -m planner ingest                            # validate, parse, chunk, embed, index (~2 min on CPU)
+python -m planner serve                             # http://localhost:8000
+python -m planner plan "A research analyst wants to sell a black-box strategy ..."
+```
+
+## Choosing models automatically (`optimize`)
+
+```bash
+python -m planner optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
+# with Docker:
+docker compose run --rm planner python -m planner optimize --eval eval/scenarios.jsonl --min-quality 0.8 --budget-usd 5
+```
+
+This writes `config/selected.yaml`, `reports/optimize.csv` (every combination tried: quality, hallucination rate, cost per answer, p50/p95 latency) and `reports/optimize_log.txt`.
+
+**How the search works.** The LLM steps are `analyze`, `draft` and `verify`, and `verify` can also be switched off. Price is the only strength signal that works for any model list, so models are ranked per step by estimated step cost.
+1. **Baseline:** the most expensive model on every step, scored on a 6-scenario screening subset that covers every category.
+2. **Coordinate descent:** steps are taken in order of cost share. For each one, models are tried from cheapest upwards and the first that keeps screening quality at or above the bar + 0.03 is kept. This costs at most |models| evaluations per step, instead of |models|^3 for an exhaustive search.
+3. **Successive halving:** the 3 cheapest passing combinations are scored on 12 scenarios, and the best 2 on all scenarios. The winner is the cheapest combination whose **full-set** quality meets the bar.
+4. **Money cap:** every pipeline call and judge call is charged to an optimizer ledger that never exceeds `--budget-usd`. Before each evaluation, its estimated cost is checked against what is left. If the budget runs out, the best result so far is written.
+5. **Cache:** step outputs (temperature 0) are cached in SQLite, so combinations that share an upstream model don't pay twice. Cached calls still *report* their cost, so cost per answer stays honest.
+
+The chosen step's fallback chain is the next stronger models, then cheaper ones. Give `optimize` a different `models.yaml` and it adapts with no code change.
+
+## Evaluation
+
+```bash
+python -m planner eval --eval eval/scenarios.jsonl          # -> reports/eval/{report.md,summary.json,results.jsonl}
+```
+
+`eval/scenarios.jsonl` has 22 scenarios: 6 allowed, 7 not allowed, 4 unsettled by the documents, and 5 where an older document was amended or replaced. Each scenario lists the key points a correct answer must contain, keyword groups for checking them, and the expected source documents and pages. Every expected page was checked to contain its key point's wording.
+
+| Metric | How it is measured |
+|---|---|
+| key-point recall | A key point counts as covered if every keyword group matches the answer. If an eval judge is configured (`evaluation.judge_model` in `pipeline.yaml`, or `EVAL_JUDGE_MODEL`), the judge decides instead. The judge is fixed across all combinations so scores stay comparable. |
+| citation recall | Share of key points where the answer cites an expected document within ±1 page. |
+| category check | Forbidden items appear under `not_allowed`; unsettled points under `open_questions`; superseded documents are not cited. |
+| **accuracy** | `0.6·key-point recall + 0.2·citation recall + 0.2·category` |
+| **hallucination rate** | Unsupported claims ÷ all claims. A claim is a plan step or a not-allowed item. It is unsupported if it has no citation, if no quote is found on the cited page (re-checked against the full page text, independently of the pipeline's own verifier), or if the judge says the quote doesn't support the claim. |
+| citation precision | Valid citations ÷ all citations. |
+| cost per answer | The sum of the real token usage of every call in the request, priced from `models.yaml`. |
+| latency | p50 and p95 of end-to-end request time. |
+| quality (optimizer objective) | `0.8·accuracy + 0.2·(1 − hallucination rate)` |
+
+## Concurrency, failure and cost
+
+- **Rate limits:** each model has a sliding 60-second window covering both requests and tokens. A token bucket that starts full would let through twice the limit in one minute, so a window is used instead. Calls wait for capacity, up to 20 s, then fall back to the next model.
+- **Retries:** 429, 5xx and timeouts are retried twice with exponential backoff and jitter, honouring `Retry-After`. After that, the next model in the step's chain is tried. Invalid JSON gets one repair retry, with the validation error shown to the model, then falls back.
+- **Cost caps:**
+  - Before each call, the worst-case cost (prompt estimate + `max_tokens`) is reserved under one lock, against both the per-request cap (`max_cost_usd`, or `PER_REQUEST_CAP_USD`) and `TOTAL_BUDGET_USD`.
+  - After the call, the reservation is replaced by the real cost.
+  - If a cap would be crossed, the request fails with **402 `budget_exceeded`** before any money is spent.
+  - Spend is persisted in `LEDGER_FILE`.
+  - The service runs as a single process, so the in-process lock is authoritative.
+- **Errors:** every error body is `{"error": {"type", "message"}}`, with these statuses:
+
+  | Status | Type |
+  |---|---|
+  | 422 | `invalid_request` |
+  | 401 | `unauthorized` |
+  | 402 | `budget_exceeded` |
+  | 429 | `rate_limited` (with `Retry-After`) |
+  | 502 | `upstream_error` |
+  | 503 | `overloaded` |
+  | 504 | `timeout` |
+  | 500 | `internal_error` |
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PER_REQUEST_CAP_USD` | 0.05 | Maximum spend per request; `max_cost_usd` can only lower it. |
+| `TOTAL_BUDGET_USD` | 5.00 | Total spend across all requests. |
+| `SERVICE_API_KEYS` | (empty) | Comma-separated keys required in `X-API-Key`. Empty disables auth. |
+| `INBOUND_RPM_PER_KEY` | 600 | Rate limit per caller. |
+| `MAX_INFLIGHT` | 64 | Requests beyond this get 503. |
+| `MODELS_CONFIG`, `SELECTED_CONFIG`, `PIPELINE_CONFIG` | `config/*.yaml` | Config file paths. |
+| `EVAL_JUDGE_MODEL` | (none) | Model id used as the eval judge. |
+
+## Python client
+
+```bash
+pip install ./client
+```
+
+```python
+from nubra_client import PlannerClient, AsyncPlannerClient, BudgetExceededError
+
+with PlannerClient("http://localhost:8000", api_key=None) as c:
+    r = c.plan("A fintech app wants to place orders for users via one shared API key ...", max_cost_usd=0.05)
+    for step in r.plan:
+        print(step.step, [(x.document, x.page) for x in step.citations])
+```
+
+The client has typed request and response models (pydantic). Its exceptions are `InvalidRequestError`, `AuthenticationError`, `BudgetExceededError`, `RateLimitedError`, `TimeoutError`, `ServerError` and `ConnectionError`.
+
+It retries 429, 502, 503, 504, timeouts and connection errors with backoff, honouring `Retry-After`. It never retries 401, 402 or 422. `AsyncPlannerClient` has the same API.
+
+## Tests
+
+```bash
+python -m pytest -q                 # ingestion, gateway, API, load, failure injection, eval, optimizer
+cd client && python -m pytest -q    # client library
+```
+
+The tests use a fake provider (`api: fake`) with configurable latency and injected failures (429, 500, timeout, bad JSON), so they need no keys. They cover:
+- 50 parallel requests under a tight budget: spend never exceeds the budget, and total cost equals the sum of per-request costs;
+- 25 parallel requests within RPM limits;
+- fallback when the primary model fails;
+- the optimizer choosing the cheapest passing combination and staying within its budget.
+
+## Layout
+
+```
+planner/ ingest/ retrieval/ llm/ pipeline/ api/ evaluation/ optimize/ observability/
+config/  documents.yaml models.yaml models.example.yaml pipeline.yaml selected.yaml
+data/raw/ (16 source documents)   eval/scenarios.jsonl   reports/   client/   tests/   deploy/
+```
