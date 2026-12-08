@@ -169,6 +169,20 @@ python -m planner eval --eval eval/scenarios.jsonl          # -> reports/eval/{r
 | `MODELS_CONFIG`, `SELECTED_CONFIG`, `PIPELINE_CONFIG` | `config/*.yaml` | Config file paths. |
 | `EVAL_JUDGE_MODEL` | (none) | Model id used as the eval judge. |
 
+## Results (OpenRouter free models, reference prices)
+
+| | Quality | Hallucination | $/answer | p50 / p95 |
+|---|---|---|---|---|
+| Full eval, `ultra` on every step (`reports/eval_baseline_ultra`) | 0.921 | 0.00 | 0.0155 | 72 s / 198 s |
+| Full eval, `lightning / super / super` (`reports/eval_fast`) | 0.942 | 0.00 | 0.0046 | 33 s / 61 s |
+| Optimizer pick on a 10-scenario subset: `lightning / super / judge off` (`reports/optimize.csv`) | 0.894 | 0.00 | 0.0038 | |
+
+- **Optimizer run:** it tried 5 of 36 combinations, spent $0.074 of its $5 budget and took 4.5 minutes. It ran on 10 scenarios and 3 models because of the free tier's limit of 50 requests per account per day. Re-run it on all 22 scenarios with `python -m planner optimize`.
+- **Load test** (`python scripts/loadtest.py --n 25`) against the Docker service: 25 of 25 succeeded, p50 83 s, p95 94 s. Summed per-request costs equal the ledger increase exactly.
+  - The first attempt (`reports/loadtest_before_fix.json`) got only 12 of 25. Fallback calls from the analyze step had used up the draft step's primary model's per-minute budget.
+  - The fix: a call now queues up to `gateway.limiter_max_wait_s` (120 s) before falling back.
+- The 2-page write-up is in `docs/writeup.pdf`.
+
 ## Python client
 
 ```bash

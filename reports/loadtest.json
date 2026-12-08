@@ -1,245 +1,271 @@
 {
   "report": {
     "requests": 25,
-    "wall_s": 89.8,
+    "wall_s": 157.3,
     "status_counts": {
-      "429": 13,
-      "200": 12
+      "200": 25
     },
-    "p50_s": 50.3,
-    "p95_s": 82.7,
-    "sum_of_response_costs_usd": 0.149541,
-    "ledger_increase_usd": 0.158353,
-    "spent_by_failed_requests_usd": 0.008812,
-    "costs_match_when_all_succeed": null,
+    "p50_s": 83.4,
+    "p95_s": 93.5,
+    "sum_of_response_costs_usd": 0.095577,
+    "ledger_increase_usd": 0.095577,
+    "spent_by_failed_requests_usd": 0.0,
+    "costs_match_when_all_succeed": true,
     "models_used": {
-      "nemotron-lightning": 5,
-      "nemotron-ultra": 12,
-      "nemotron-super": 7
+      "nemotron-lightning": 25,
+      "nemotron-super": 25
     },
-    "errors": [
-      "rate_limited: step 'draft': all models rate-limited",
-      "rate_limited: step 'draft': all models rate-limited",
-      "rate_limited: step 'draft': all models rate-limited",
-      "rate_limited: step 'draft': all models rate-limited",
-      "rate_limited: step 'draft': all models rate-limited",
-      "rate_limited: step 'draft': all models rate-limited",
-      "rate_limited: step 'draft': all models rate-limited",
-      "rate_limited: step 'draft': all models rate-limited",
-      "rate_limited: step 'draft': all models rate-limited",
-      "rate_limited: step 'draft': all models rate-limited"
-    ]
+    "errors": []
   },
   "results": [
     {
-      "i": 2,
-      "status": 429,
-      "s": 15.27629520004848,
-      "cost": 0.0,
-      "error": "rate_limited: step 'draft': all models rate-limited"
-    },
-    {
-      "i": 20,
-      "status": 429,
-      "s": 15.353825800004415,
-      "cost": 0.0,
-      "error": "rate_limited: step 'draft': all models rate-limited"
-    },
-    {
-      "i": 22,
-      "status": 429,
-      "s": 16.026555399992503,
-      "cost": 0.0,
-      "error": "rate_limited: step 'draft': all models rate-limited"
-    },
-    {
-      "i": 10,
-      "status": 429,
-      "s": 18.078856299980544,
-      "cost": 0.0,
-      "error": "rate_limited: step 'draft': all models rate-limited"
-    },
-    {
-      "i": 8,
-      "status": 429,
-      "s": 19.302874399989378,
-      "cost": 0.0,
-      "error": "rate_limited: step 'draft': all models rate-limited"
-    },
-    {
-      "i": 21,
-      "status": 429,
-      "s": 19.02848769997945,
-      "cost": 0.0,
-      "error": "rate_limited: step 'draft': all models rate-limited"
-    },
-    {
-      "i": 6,
-      "status": 429,
-      "s": 19.46971419994952,
-      "cost": 0.0,
-      "error": "rate_limited: step 'draft': all models rate-limited"
-    },
-    {
-      "i": 9,
-      "status": 429,
-      "s": 19.802672200021334,
-      "cost": 0.0,
-      "error": "rate_limited: step 'draft': all models rate-limited"
-    },
-    {
-      "i": 24,
-      "status": 429,
-      "s": 19.681197400030214,
-      "cost": 0.0,
-      "error": "rate_limited: step 'draft': all models rate-limited"
-    },
-    {
       "i": 15,
-      "status": 429,
-      "s": 20.747120700019877,
-      "cost": 0.0,
-      "error": "rate_limited: step 'draft': all models rate-limited"
-    },
-    {
-      "i": 11,
-      "status": 429,
-      "s": 20.96728989999974,
-      "cost": 0.0,
-      "error": "rate_limited: step 'draft': all models rate-limited"
-    },
-    {
-      "i": 1,
-      "status": 429,
-      "s": 21.45181880000746,
-      "cost": 0.0,
-      "error": "rate_limited: step 'draft': all models rate-limited"
-    },
-    {
-      "i": 4,
-      "status": 429,
-      "s": 21.839281800028402,
-      "cost": 0.0,
-      "error": "rate_limited: step 'draft': all models rate-limited"
-    },
-    {
-      "i": 7,
       "status": 200,
-      "s": 43.63090779999038,
-      "cost": 0.0089748,
+      "s": 13.156044500006828,
+      "cost": 0.00285965,
       "models": [
         "nemotron-lightning",
-        "nemotron-ultra"
-      ]
-    },
-    {
-      "i": 17,
-      "status": 200,
-      "s": 44.827292200003285,
-      "cost": 0.0122256,
-      "models": [
-        "nemotron-super",
-        "nemotron-ultra"
-      ]
-    },
-    {
-      "i": 5,
-      "status": 200,
-      "s": 47.51790469995467,
-      "cost": 0.0119231,
-      "models": [
-        "nemotron-lightning",
-        "nemotron-ultra"
-      ]
-    },
-    {
-      "i": 18,
-      "status": 200,
-      "s": 48.288646100030746,
-      "cost": 0.0132831,
-      "models": [
-        "nemotron-super",
-        "nemotron-ultra"
-      ]
-    },
-    {
-      "i": 14,
-      "status": 200,
-      "s": 50.167015800019726,
-      "cost": 0.0110148,
-      "models": [
-        "nemotron-super",
-        "nemotron-ultra"
-      ]
-    },
-    {
-      "i": 13,
-      "status": 200,
-      "s": 50.3004462000099,
-      "cost": 0.0143124,
-      "models": [
-        "nemotron-super",
-        "nemotron-ultra"
-      ]
-    },
-    {
-      "i": 16,
-      "status": 200,
-      "s": 50.260005499992985,
-      "cost": 0.01113385,
-      "models": [
-        "nemotron-lightning",
-        "nemotron-ultra"
+        "nemotron-super"
       ]
     },
     {
       "i": 3,
       "status": 200,
-      "s": 55.748290699964855,
-      "cost": 0.0124147,
+      "s": 23.313262499985285,
+      "cost": 0.0038569,
       "models": [
         "nemotron-lightning",
-        "nemotron-ultra"
+        "nemotron-super"
       ]
     },
     {
-      "i": 12,
+      "i": 7,
       "status": 200,
-      "s": 61.06661649997113,
-      "cost": 0.0111241,
+      "s": 23.85286680003628,
+      "cost": 0.0040398,
       "models": [
         "nemotron-lightning",
-        "nemotron-ultra"
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 8,
+      "status": 200,
+      "s": 26.23792029998731,
+      "cost": 0.0038848,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 10,
+      "status": 200,
+      "s": 26.474941699998453,
+      "cost": 0.0031876,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 9,
+      "status": 200,
+      "s": 26.820411299995612,
+      "cost": 0.00385825,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 6,
+      "status": 200,
+      "s": 27.29238100000657,
+      "cost": 0.00437745,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 2,
+      "status": 200,
+      "s": 30.291714099992532,
+      "cost": 0.00308855,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 16,
+      "status": 200,
+      "s": 74.02705179998884,
+      "cost": 0.00272465,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 17,
+      "status": 200,
+      "s": 79.18631459999597,
+      "cost": 0.0038128,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 24,
+      "status": 200,
+      "s": 80.18420240003616,
+      "cost": 0.0037534,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 11,
+      "status": 200,
+      "s": 81.07191669999156,
+      "cost": 0.0028546,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 14,
+      "status": 200,
+      "s": 83.41735259996494,
+      "cost": 0.00387765,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
       ]
     },
     {
       "i": 19,
       "status": 200,
-      "s": 67.15929310000502,
-      "cost": 0.0151929,
+      "s": 83.72856670001056,
+      "cost": 0.0039277,
       "models": [
-        "nemotron-super",
-        "nemotron-ultra"
+        "nemotron-lightning",
+        "nemotron-super"
       ]
     },
     {
       "i": 0,
       "status": 200,
-      "s": 82.74775889999,
-      "cost": 0.0138153,
+      "s": 85.68943440000294,
+      "cost": 0.0037545,
       "models": [
-        "nemotron-super",
-        "nemotron-ultra"
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 22,
+      "status": 200,
+      "s": 87.48465559998294,
+      "cost": 0.00398965,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 5,
+      "status": 200,
+      "s": 88.30016059998889,
+      "cost": 0.0039743,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 18,
+      "status": 200,
+      "s": 89.7740154999774,
+      "cost": 0.00425895,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
       ]
     },
     {
       "i": 23,
       "status": 200,
-      "s": 89.37272519996623,
-      "cost": 0.0141264,
+      "s": 90.27490169997327,
+      "cost": 0.0039034,
       "models": [
-        "nemotron-super",
-        "nemotron-ultra"
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 4,
+      "status": 200,
+      "s": 90.52899640001124,
+      "cost": 0.00472395,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 13,
+      "status": 200,
+      "s": 92.80779400002211,
+      "cost": 0.00451545,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 1,
+      "status": 200,
+      "s": 93.36862540000584,
+      "cost": 0.00440525,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 21,
+      "status": 200,
+      "s": 93.48079449997749,
+      "cost": 0.0042403,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 12,
+      "status": 200,
+      "s": 136.15156260004733,
+      "cost": 0.0034523,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
+      ]
+    },
+    {
+      "i": 20,
+      "status": 200,
+      "s": 157.02671390003525,
+      "cost": 0.0042547,
+      "models": [
+        "nemotron-lightning",
+        "nemotron-super"
       ]
     }
   ]
