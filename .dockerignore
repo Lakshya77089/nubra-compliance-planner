@@ -1,0 +1,15 @@
+.venv
+.git
+**/__pycache__
+data/lancedb
+data/index
+data/models
+data/*.db
+data/ledger.json
+reports
+client
+tests
+*.zip
+*.pdf
+!data/raw/*.pdf
+.env

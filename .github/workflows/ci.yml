@@ -1,0 +1,16 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: pip install -r requirements-dev.txt && pip install ./client
+      # chunks + page text only (no embeddings needed for tests)
+      - run: python -m planner.ingest.build
+      - run: python -m pytest -q
+      - run: cd client && python -m pytest -q tests
+      # continuous-evaluation smoke: the eval harness end-to-end on the fake provider
+      - run: python -m pytest -q tests/test_optimize.py -k "evaluate or search"

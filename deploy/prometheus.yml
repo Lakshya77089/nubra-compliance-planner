@@ -1,0 +1,6 @@
+global:
+  scrape_interval: 10s
+scrape_configs:
+  - job_name: planner
+    static_configs:
+      - targets: ["planner:8000"]

@@ -1,0 +1,45 @@
+services:
+  planner:
+    build: .
+    image: compliance-planner:latest
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      LEDGER_FILE: /app/state/ledger.json
+      PER_REQUEST_CAP_USD: ${PER_REQUEST_CAP_USD:-0.05}
+      TOTAL_BUDGET_USD: ${TOTAL_BUDGET_USD:-5.00}
+    volumes:
+      - ./config:/app/config          # edit models.yaml / selected.yaml without rebuilding
+      - ./eval:/app/eval
+      - ./reports:/app/reports
+      - planner-state:/app/state      # total-budget ledger survives restarts
+    restart: unless-stopped
+
+  # Optional: docker compose --profile observability up
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: ["observability"]
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on: [planner]
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    profiles: ["observability"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on: [prometheus]
+
+volumes:
+  planner-state:

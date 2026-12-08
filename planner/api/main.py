@@ -10,6 +10,7 @@ import time
 import uuid
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -53,7 +54,8 @@ class InboundLimiter:
 def build_planner() -> Planner:
     from planner.retrieval.retriever import Retriever
     models = load_models()
-    state = ROOT / "data" / "ledger.json"
+    state = Path(os.environ.get("LEDGER_FILE", ROOT / "data" / "ledger.json"))
+    state.parent.mkdir(parents=True, exist_ok=True)
     total = Ledger(env_float("TOTAL_BUDGET_USD", 5.0), "total budget", state_file=state)
     return Planner(models, load_selected(models), Retriever(), global_ledger=total)
 
