@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Compliance Planner: write-up</title>
+<style>
+  @page { size: A4; margin: 13mm 14mm 12mm; }
+  * { box-sizing: border-box; }
+  body { font: 9.1pt/1.38 "Segoe UI", system-ui, sans-serif; color: #1E2430; margin: 0; }
+  h1 { font: 650 15pt/1.15 Georgia, serif; margin: 0 0 1.5mm; letter-spacing: -.01em; }
+  .meta { color: #5A6274; margin: 0 0 3mm; font-size: 8.6pt; }
+  h2 { font: 650 10.4pt/1.2 Georgia, serif; margin: 3.2mm 0 1.2mm; color: #2E2577; }
+  p { margin: 0 0 1.6mm; }
+  ul, ol { margin: 0 0 1.6mm; padding-left: 4.5mm; }
+  li { margin-bottom: .6mm; }
+  table { border-collapse: collapse; width: 100%; margin: 1mm 0 2mm; font-size: 8.4pt; }
+  th, td { border-bottom: .5pt solid #D9DCE3; padding: .9mm 1.6mm; text-align: left; vertical-align: top; }
+  th { font-weight: 600; border-bottom: .8pt solid #8B92A3; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  code { font: 8.3pt Consolas, monospace; background: #F1F2F6; padding: 0 .6mm; border-radius: 1mm; }
+  .todo { background: #FFF3C4; padding: 0 .8mm; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; }
+  b { font-weight: 600; }
+</style>
+</head>
+<body>
+
+<h1>Compliance Planner: write-up</h1>
+<p class="meta">Lakshya Sharma · AI Engineer Intern assignment, Nubra · repository: <span class="todo">GITHUB_URL</span> · runs with <code>docker compose up</code>, web UI at <code>localhost:8000</code></p>
+
+<h2>1. Pipeline, and how documents are prepared and found</h2>
+<p><b>Preparation (once, at image build).</b> The 16 files are checked against SHA-256 values in a hand-written registry (<code>config/documents.yaml</code>). The registry records each document's date, issuer, authority rank, whether it is in force, what superseded it (10&rarr;11, 13&rarr;14) and which clauses were amended (05/06 by the corrigendum 08; 01's dates by the glide path 02). I wrote this by hand because "which circular replaces which" is a legal judgement and there are only 16 files. PDFs are parsed page by page: repeated headers and footers are stripped, and so are the footnotes in 13/14 that hold repealed text. Word list numbering is rebuilt so a citation reads "Criterion 6" (DOCX has no pages). Text is cut into 1,102 chunks at clause boundaries, and no chunk crosses a page, so every chunk has exactly one citable page. Chunks go into LanceDB with bge-small embeddings and a BM25 index.</p>
+<p><b>Per request</b>, there are three LLM steps and two deterministic ones. Each LLM step's model is chosen by the optimizer.</p>
+<ol>
+  <li><b>analyze</b> (LLM): turns the scenario into actors, sub-questions and 4&ndash;8 search queries in the regulators' wording. Retrieval on the raw scenario missed sub-topics.</li>
+  <li><b>retrieve</b> (no LLM): vector + BM25 per query, fused with RRF. Superseded documents are penalised. Each query's best passage is guaranteed a slot, then a cross-encoder reranks. Passages from an amended clause automatically pull in the amending document. The result is packed into a 7k-token budget, and every passage is tagged with its document, date and in-force status.</li>
+  <li><b>draft</b> (LLM): writes the plan, not-allowed items and open questions as JSON. Each claim cites a <code>chunk_id</code> plus a verbatim quote. The code, not the model, fills in document and page, so page numbers can't be invented. The prompt states the precedence rule: newer beats older, regulation &gt; circular &gt; FAQ. Resolved conflicts are listed in <code>relied_on</code>.</li>
+  <li><b>verify</b> (deterministic, then an optional LLM judge): each quote must fuzzy-match the cited chunk at &ge;88. Citations to superseded documents are dropped. A judge then checks that each quote supports its claim. The optimizer can switch the judge off.</li>
+  <li><b>repair</b>: if most claims lost their citations, the plan is re-drafted once. Any claim still unsupported becomes an <i>open question</i> instead of a guess.</li>
+</ol>
+
+<h2>2. Model search, and the results it produced</h2>
+<p>All models are configured in <code>config/models.yaml</code> (OpenAI-compatible or Anthropic; price and RPM/TPM per model), so swapping models is a config change only. Exhaustive search is |models|<sup>3</sup> &times; 22 scenarios, which is too expensive. Instead, <code>optimize</code>:</p>
+<ul>
+  <li>ranks models per step by estimated step cost (price is the only strength signal that works for an unseen model list);</li>
+  <li>scores the most expensive combination on a 6-scenario stratified screen;</li>
+  <li>runs <b>coordinate descent</b>: biggest cost share first, it tries each step's models from cheapest upward and keeps the first that holds quality &ge; bar + 0.03;</li>
+  <li>uses <b>successive halving</b> (6 &rarr; 12 &rarr; all scenarios) and picks the cheapest combination that meets the bar on the full set.</li>
+</ul>
+<p>Every call, judge included, is charged to an optimizer ledger that reserves the worst case before each call, so <code>--budget-usd</code> can't be exceeded. Step outputs are cached in SQLite, so combinations that share an upstream model don't pay twice.</p>
+<p><b>Quality</b> = 0.8&middot;accuracy + 0.2&middot;(1&minus;hallucination rate), where accuracy = 0.6&middot;key-point recall + 0.2&middot;citation recall + 0.2&middot;category check:</p>
+<ul>
+  <li>the category check confirms forbidden items appear under not-allowed, unsettled points under open questions, and superseded documents aren't cited;</li>
+  <li>a <b>hallucination</b> is a claim with no quote found on the cited page. This is re-checked against the full page text, independently of the pipeline's own verifier.</li>
+</ul>
+<p>The eval set has 22 scenarios: 6 allowed, 7 not allowed, 4 unsettled, 5 amended or replaced. Every expected page was machine-checked to contain its key point.</p>
+<table>
+  <tr><th>Combination (analyze / draft / verify)</th><th>Stage</th><th class="n">n</th><th class="n">Quality</th><th class="n">Accuracy</th><th class="n">Halluc.</th><th class="n">$/answer</th><th class="n">p50 s</th><th class="n">p95 s</th></tr>
+  <tr><td>ultra / ultra / ultra (baseline)</td><td>full eval</td><td class="n">22</td><td class="n">0.921</td><td class="n">0.902</td><td class="n">0.00</td><td class="n">0.0155</td><td class="n">72</td><td class="n">198</td></tr>
+  <tr><td>lightning / super / super</td><td>full eval</td><td class="n">22</td><td class="n">0.942</td><td class="n">0.928</td><td class="n">0.00</td><td class="n">0.0046</td><td class="n">33</td><td class="n">61</td></tr>
+  <tr><td colspan="9" class="todo">OPTIMIZER_ROWS: rows from reports/optimize.csv (subset run: 10 scenarios, 3 models, free-tier daily limit)</td></tr>
+</table>
+<p>Prices are <i>reference</i> prices of comparable paid models. The OpenRouter free models bill $0, so without them every combination would tie on cost.</p>
+
+<h2>3. Cost per answer, before and after</h2>
+<p><b>$0.0155 &rarr; $0.0046 per answer (&minus;71%), and p50 72 s &rarr; 33 s</b>, with quality unchanged or better (0.921 &rarr; 0.942). One request uses about 7k input and 3k output tokens. Three changes drove the gain:</p>
+<ul>
+  <li><b>The draft step's model.</b> The draft is ~2.5k output tokens, about 80% of the cost. Moving it from the 550B model to nemotron-super cut both price and decode time (54 s &rarr; 24 s).</li>
+  <li><b>The analyze step.</b> It only needs keyword-quality queries, so moving it to the smallest model barely changed retrieval.</li>
+  <li><b>Retrieval</b> was rebuilt after profiling (below). Quality held despite the smaller models, helped by the retrieval fix in section 4; that run changed both at once, so their effects are not separated.</li>
+</ul>
+<p><span class="todo">OPTIMIZER_RESULT: selected combination, its cost and quality, optimizer spend</span></p>
+
+<h2>4. A wrong answer it produced, how I caught it, what changed</h2>
+<p><b>The documents covered it, but the answer said they didn't.</b> Asked about clients running their own Python strategies, the first real answer listed "what is the orders-per-second threshold?" as an <i>open question</i>. NSE circular 11 (p.42) sets it at 10 orders per second. The answer also had no 2FA step. The baseline eval showed the same gap: scenario s01 missed its <code>auth</code> and <code>principal</code> key points (accuracy 0.72). I traced it in the retrieval logs: a broad scenario-level rerank had filled all 12 context slots with static-IP and API passages, so sub-topics never reached the model. <b>Fix:</b> each analyze query now gets its own best passage before the rerank fills the rest. The threshold, 2FA and principal passages then appear, and s01 scores 1.00. Over all 22 scenarios, key-point recall went from 0.864 to 0.928. That run also used the faster models, so the two effects are not separated.</p>
+<p><b>Invented quotes</b> are the more common failure. Across two full eval runs the verifier dropped 31 citations whose quote did not exist in the cited chunk. Claims left without a source were moved to open questions, which is why the measured hallucination rate is 0.00. The same logs show the opposite risk: the LLM judge rejected ~70 citations per run, many of them correct. A typical case: a claim bundling three requirements, with a quote supporting only one. This is why the judge is an <i>optional</i> step the optimizer can switch off, and it is the first thing I would fix next.</p>
+
+<h2>5. What broke under parallel load or provider failure, and the fixes</h2>
+<ul>
+  <li><b>Free models throttled by their upstream provider.</b> Two Gemma endpoints returned 429 "rate-limited upstream" from a shared pool, regardless of our key. <b>Fix:</b> a per-step fallback chain (primary &rarr; next-stronger &rarr; cheaper), retries with jittered backoff that honours <code>Retry-After</code>, and those models removed from the default config.</li>
+  <li><b>Daily quota exhausted.</b> The 50-requests-per-day free quota ran out mid-optimization. <b>Fix:</b> the gateway now holds several comma-separated keys, rotates between them, and benches a key on 429 or 401 (401 benches for an hour). It treats this as retryable on the next key before falling back to another model. The optimizer was stopped so that error runs weren't recorded as model quality. Its cache keeps completed work, so a rerun resumes.</li>
+  <li><b>Truncated JSON.</b> Both large models produced cut-off JSON at <code>max_tokens</code> on long drafts, and one model spent its output budget on hidden reasoning. <b>Fix:</b> <code>finish_reason=length</code> is detected and the repair retry asks for a shorter answer, not a JSON fix. Reasoning is disabled per model through config <code>extra_body</code>.</li>
+  <li><b>CPU-bound retrieval under concurrency.</b> Profiling showed 24 of 97 s in retrieval: an evidence check ran ~90 cross-encoder passes at ~0.2 s each, and several requests competed for the same cores. <b>Fix:</b> the check now uses chunk embeddings held in memory, the reranker reads 16 &times; 400 chars, models load at startup, and repeat scenarios hit an LRU answer cache. Retrieval went from 24 s to ~3&ndash;5 s, and a full request from 97 s to ~30 s.</li>
+  <li><b>Correctness of limits and money under load.</b>
+    <ul>
+      <li>The RPM/TPM limiter is a sliding 60 s window; a full token bucket would let 2&times; the limit through in a minute.</li>
+      <li>The ledger reserves worst-case cost (prompt + <code>max_tokens</code>) under one lock, then settles the actual cost.</li>
+      <li>Tests fire 50 parallel requests at a $0.02 budget. Spend never exceeds it, extra requests get a clean 402, and the summed per-request costs equal the ledger. The same tests check that 25 parallel requests stay within RPM, and that a failing primary model falls back.</li>
+    </ul>
+    <span class="todo">LOADTEST: real 25-parallel run (status codes, p50/p95, cost reconciliation)</span></li>
+</ul>
+
+<h2>6. What I would do next with another week</h2>
+<ul>
+  <li>Split compound claims before judging, and calibrate the judge against human-labelled pairs, so correct steps stop turning into open questions.</li>
+  <li>Make the optimizer latency-aware (a p95 cap), and stream draft tokens to the UI so steps appear while the draft is still being written.</li>
+  <li>Move limiter and ledger state to Redis so the service can run several workers.</li>
+  <li>Read provider quota headers (<code>X-RateLimit-Reset</code>) to bench a key until its daily reset.</li>
+  <li>Grow the eval set to ~60 scenarios with a second annotator, and get a lawyer to review the answers to the amended scenarios.</li>
+</ul>
+<p class="meta">An engineering exercise, not legal advice.</p>
+</body>
+</html>

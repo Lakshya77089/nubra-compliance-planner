@@ -1,0 +1,48 @@
+# 3-model set for the free-tier optimizer run (OpenRouter free quota: 50 requests/day/account).
+# Usage: MODELS_CONFIG=config/models.optimize-subset.yaml python -m planner optimize --eval eval/scenarios_subset.jsonl ...
+models:
+- id: nemotron-ultra
+  api: openai
+  base_url: https://openrouter.ai/api/v1
+  api_key_env: OPENROUTER_API_KEY
+  model: nvidia/nemotron-3-ultra-550b-a55b:free
+  price_per_million_tokens:
+    input: 0.9
+    output: 3.6
+  limits:
+    requests_per_minute: 16
+    tokens_per_minute: 200000
+  timeout_s: 120
+  extra_body:
+    reasoning:
+      enabled: false
+- id: nemotron-super
+  api: openai
+  base_url: https://openrouter.ai/api/v1
+  api_key_env: OPENROUTER_API_KEY
+  model: nvidia/nemotron-3.5-super-vl:free
+  price_per_million_tokens:
+    input: 0.3
+    output: 1.2
+  limits:
+    requests_per_minute: 16
+    tokens_per_minute: 200000
+  timeout_s: 90
+  extra_body:
+    reasoning:
+      enabled: false
+- id: nemotron-lightning
+  api: openai
+  base_url: https://openrouter.ai/api/v1
+  api_key_env: OPENROUTER_API_KEY
+  model: nvidia/nemotron-3.5-lightning:free
+  price_per_million_tokens:
+    input: 0.05
+    output: 0.2
+  limits:
+    requests_per_minute: 16
+    tokens_per_minute: 200000
+  timeout_s: 60
+  extra_body:
+    reasoning:
+      enabled: false
