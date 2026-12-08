@@ -117,3 +117,13 @@ async def test_frontend_and_documents(make_planner):
         assert doc.status_code == 200 and doc.headers["content-type"] == "application/pdf"
         assert (await c.get("/v1/documents/..%2F.env")).status_code == 404
         assert (await c.get("/v1/documents/secret.pdf")).status_code == 404
+
+
+async def test_repeated_scenario_served_from_answer_cache(make_planner):
+    p = make_planner()
+    p.answer_cache_size = 8
+    async with client(p) as c:
+        first = (await c.post("/v1/plan", json={"scenario": SCENARIO})).json()
+        second = (await c.post("/v1/plan", json={"scenario": "  " + SCENARIO.upper() + " "})).json()
+    assert not first["usage"]["cached"] and second["usage"]["cached"]
+    assert second["usage"]["cost_usd"] == 0 and second["plan"] == first["plan"]

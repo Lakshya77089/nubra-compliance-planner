@@ -1,5 +1,6 @@
-# Interim selection (strongest model + fallbacks) until `python -m planner optimize` is run.
+# Interim selection, chosen for speed (measured: draft 24 s on nemotron-super vs 54 s on
+# nemotron-ultra), until `python -m planner optimize` is run.
 steps:
-  analyze: {model: nemotron-ultra, fallbacks: [nemotron-super, nemotron-nano]}
-  draft:   {model: nemotron-ultra, fallbacks: [nemotron-super, nemotron-nano]}
-  verify:  {model: nemotron-ultra, fallbacks: [nemotron-super, nemotron-nano]}
+  analyze: {model: nemotron-lightning, fallbacks: [nemotron-super, nemotron-ultra]}
+  draft:   {model: nemotron-super, fallbacks: [nemotron-ultra, nemotron-nano]}
+  verify:  {model: nemotron-super, fallbacks: [nemotron-lightning, nemotron-ultra]}

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Awaitable, Callable
@@ -54,8 +55,13 @@ class PlanResult:
 class Planner:
     def __init__(self, models: dict[str, ModelConfig], selected: dict[str, StepChoice],
                  retriever: Retriever, gateway: Gateway | None = None,
-                 global_ledger: Ledger | None = None, registry: Registry | None = None):
+                 global_ledger: Ledger | None = None, registry: Registry | None = None,
+                 answer_cache_size: int = 0):
         self.models = models
+        # LRU of finished answers for repeated scenarios (same text, same models). Off by
+        # default so eval/optimize always measure real calls; the API turns it on.
+        self.answer_cache: OrderedDict[str, PlanResponse] = OrderedDict()
+        self.answer_cache_size = answer_cache_size
         self.selected = selected
         self.retriever = retriever
         self.gateway = gateway or Gateway(models)
@@ -73,6 +79,20 @@ class Planner:
                    selection: dict[str, StepChoice] | None = None,
                    on_event: EventHook | None = None, extra_ledgers: list[Ledger] | None = None) -> PlanResult:
         t0 = time.perf_counter()
+        cache_key = None
+        if self.answer_cache_size and selection is None:
+            cache_key = " ".join(scenario.lower().split())
+            hit = self.answer_cache.get(cache_key)
+            if hit is not None:
+                self.answer_cache.move_to_end(cache_key)
+                resp = hit.model_copy(deep=True)
+                resp.usage = resp.usage.model_copy(update={
+                    "cost_usd": 0.0, "input_tokens": 0, "output_tokens": 0, "cached": True,
+                    "latency_ms": int((time.perf_counter() - t0) * 1000)})
+                if on_event:
+                    for name in ("analyze", "retrieve", "draft", "verify"):
+                        await on_event(name, {"cached": True})
+                return PlanResult(resp, RequestUsage([]), trace={"cached": True})
         cap = env_float("PER_REQUEST_CAP_USD", 0.05)
         if max_cost_usd is not None:
             cap = min(cap, max_cost_usd)
@@ -148,6 +168,10 @@ class Planner:
                         models=[ModelUse(**m) for m in usage.models_by_step()]),
             verification=stats,
         )
+        if cache_key is not None:
+            self.answer_cache[cache_key] = resp
+            while len(self.answer_cache) > self.answer_cache_size:
+                self.answer_cache.popitem(last=False)
         return PlanResult(resp, usage, retrieval, analysis,
                           trace={"drop_reasons": checker.drop_reasons})
 

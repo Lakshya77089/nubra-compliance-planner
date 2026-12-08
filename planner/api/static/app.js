@@ -67,7 +67,7 @@ function render(r, scenario) {
   $("usage").replaceChildren(
     stat("Cost of this answer", `$${u.cost_usd.toFixed(4)}`),
     stat("Tokens in / out", `${u.input_tokens.toLocaleString()} / ${u.output_tokens.toLocaleString()}`),
-    stat("Time", `${(u.latency_ms / 1000).toFixed(1)} s`),
+    stat("Time", u.cached ? "instant, reused an earlier answer" : `${(u.latency_ms / 1000).toFixed(1)} s`),
     stat("Quotes checked", `${v.citations_checked ?? 0}, ${v.citations_dropped ?? 0} removed`),
     stat("Models used", u.models.map((m) => `${m.step}: ${m.model}`).join(", "), "models"),
   );
@@ -146,7 +146,8 @@ async function submit(e) {
         const raw = buf.slice(0, i); buf = buf.slice(i + 2);
         const ev = /^event: (.+)$/m.exec(raw)?.[1];
         const data = JSON.parse(/^data: (.+)$/m.exec(raw)?.[1] || "null");
-        if (ev === "analyze") setStage("analyze", `${data.sub_questions.length} questions to settle`);
+        if (data && data.cached) setStage(ev, "reused an earlier answer");
+        else if (ev === "analyze") setStage("analyze", `${data.sub_questions.length} questions to settle`);
         else if (ev === "retrieve") setStage("retrieve", `${data.chunks.length} passages selected`);
         else if (ev === "draft") setStage("draft", `${data.plan_items} steps proposed`);
         else if (ev === "verify") setStage("verify", `${data.citations_checked} quotes checked, ${data.citations_dropped} removed`);

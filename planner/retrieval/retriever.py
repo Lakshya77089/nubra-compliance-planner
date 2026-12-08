@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import re
+
+import numpy as np
 from dataclasses import dataclass, field
 
 from planner.config import load_pipeline
@@ -81,6 +83,23 @@ class Retriever:
         self.by_doc: dict[str, list[Chunk]] = {}
         for c in self.chunks.values():
             self.by_doc.setdefault(c.doc_id, []).append(c)
+        # Chunk vectors in memory (1-2k x 384 floats): cheap similarity for the evidence
+        # check and amendment linking, instead of extra cross-encoder passes (~0.2 s/pair on CPU).
+        tbl = self.table.to_arrow().select(["chunk_id", "vector"])
+        self.row = {cid: i for i, cid in enumerate(tbl.column("chunk_id").to_pylist())}
+        vecs = np.array(tbl.column("vector").to_pylist(), dtype=np.float32)
+        self.vecs = vecs / np.linalg.norm(vecs, axis=1, keepdims=True)
+
+    def warm_up(self) -> None:
+        """Load the embedding and reranker models now, not on the first user request."""
+        embed(["warm up"], self.cfg["embedding_model"])
+        self._rerank("warm up", [next(iter(self.chunks.values()))])
+
+    def _cosine(self, texts: list[str], chunks: list[Chunk]) -> np.ndarray:
+        """Cosine similarity, shape (len(texts), len(chunks))."""
+        q = embed(texts, self.cfg["embedding_model"])
+        q = q / np.linalg.norm(q, axis=1, keepdims=True)
+        return q @ self.vecs[[self.row[c.chunk_id] for c in chunks]].T
 
     # --- search -------------------------------------------------------------
     def _search(self, queries: list[str]) -> tuple[dict[str, float], list[str]]:
@@ -117,7 +136,8 @@ class Retriever:
     def _rerank(self, query: str, chunks: list[Chunk]) -> list[float]:
         if not chunks:
             return []
-        return list(reranker(self.cfg["reranker_model"]).rerank(query, [c.text for c in chunks]))
+        n = self.cfg.get("rerank_chars", 700)  # the head of a clause carries its subject
+        return list(reranker(self.cfg["reranker_model"]).rerank(query, [c.text[:n] for c in chunks]))
 
     def _amendments(self, selected: list[ScoredChunk], query: str) -> list[ScoredChunk]:
         """For every selected chunk whose clause was amended later, add the most relevant
@@ -131,8 +151,8 @@ class Retriever:
                     continue
                 # prefer chunks that mention the amended clause number
                 mention = [c for c in cands if a.clause.split()[-1] in c.text] or cands
-                scores = self._rerank(query + " " + a.note, mention)
-                best = max(zip(scores, mention), key=lambda t: t[0])
+                scores = self._cosine([query + " " + a.note], mention)[0]
+                best = max(zip(scores.tolist(), mention), key=lambda t: t[0])
                 have.add(best[1].chunk_id)
                 added.append(ScoredChunk(best[1], best[0], reason="amendment"))
         return added
@@ -149,13 +169,11 @@ class Retriever:
         return out
 
     def _evidence(self, sub_questions: list[str], chunks: list[ScoredChunk]) -> list[str]:
-        threshold = self.cfg["min_evidence_score"]
-        unsupported = []
-        for q in sub_questions:
-            scores = self._rerank(q, [s.chunk for s in chunks])
-            if not scores or max(scores) < threshold:
-                unsupported.append(q)
-        return unsupported
+        """Sub-questions whose best passage is too dissimilar: the corpus likely doesn't cover them."""
+        if not chunks:
+            return list(sub_questions)
+        sims = self._cosine(sub_questions, [s.chunk for s in chunks]).max(axis=1)
+        return [q for q, sim in zip(sub_questions, sims) if sim < self.cfg["min_evidence_cosine"]]
 
     def retrieve_sync(self, scenario: str, queries: list[str], sub_questions: list[str]) -> RetrievalResult:
         qs = expand_queries([scenario, *queries])

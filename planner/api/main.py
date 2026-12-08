@@ -60,7 +60,10 @@ def build_planner() -> Planner:
     state = Path(os.environ.get("LEDGER_FILE", ROOT / "data" / "ledger.json"))
     state.parent.mkdir(parents=True, exist_ok=True)
     total = Ledger(env_float("TOTAL_BUDGET_USD", 5.0), "total budget", state_file=state)
-    return Planner(models, load_selected(models), Retriever(), global_ledger=total)
+    retriever = Retriever()
+    retriever.warm_up()  # load embedding + reranker models before the first request
+    return Planner(models, load_selected(models), retriever, global_ledger=total,
+                   answer_cache_size=int(os.environ.get("ANSWER_CACHE_SIZE", "256")))
 
 
 def create_app(planner: Planner | None = None) -> FastAPI:

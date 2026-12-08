@@ -45,6 +45,7 @@ class Usage(BaseModel):
     output_tokens: int
     latency_ms: int
     models: list[ModelUse]
+    cached: bool = False  # served from the answer cache: no model calls, no cost
 
 
 class Verification(BaseModel):
