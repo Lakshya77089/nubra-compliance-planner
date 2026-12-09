@@ -2,6 +2,8 @@
 
 An engineering exercise, not legal advice.
 
+This document describes the system as built. For scaling it further (scale targets, the decision log, the roadmap), see [HLD.md](HLD.md).
+
 ---
 
 ## 1. Problem statement
@@ -88,7 +90,7 @@ flowchart TB
 | Component | What it does | Why it is needed (the problem it solves) |
 |---|---|---|
 | **Document registry** (`config/documents.yaml`) | Records each document's SHA-256, date, issuer, status (in force or superseded), `superseded_by`, and which clauses another document amends | "Rule in force wins" can't be inferred reliably from text, so it is curated once and used everywhere. The checksum stops the service answering from a changed or unknown file. |
-| **Ingest** (`planner/ingest/`) | PDF/DOCX parsing, header/footer/footnote stripping, clause-aware chunking that never crosses a page | Citations need an exact page. Chunks cut at clause boundaries keep one rule per chunk, so a quote and its rule stay together. |
+| **Ingest** (`planner/ingest/`) | PDF/DOCX parsing, header/footer/footnote stripping, **hybrid chunking** (clause-aware where clause numbers exist, recursive with overlap where they don't, size cap of 2,000 characters everywhere), never crossing a page; stops with an error if a document yields no text (scanned PDF) | Citations need an exact page; clause boundaries keep one rule per chunk; the recursive fallback and size cap keep unstructured or oddly formatted documents searchable instead of becoming one giant, truncated chunk. |
 | **Embeddings + LanceDB** | Local embeddings (no API cost) of each chunk *with a contextual header* (document title, issuer, date, section), stored in an embedded vector + full-text index | Hybrid search: vectors catch paraphrases ("hidden logic" vs "black box"), BM25 catches exact regulatory terms ("Regulation 2(1)(ia)"). The header lets a clause that never names its subject ("the broker shall…") be found by queries about its circular. Embedded means no extra server to run. |
 | **Cross-encoder reranker** (`jina-reranker-v1-turbo-en`, local) | Re-scores the fused candidates against the scenario | Vector and BM25 scores are rough; a cross-encoder reads query and passage together and picks the 14 passages the draft actually needs. It was the measured bottleneck: swapping it moved page recall more than any embedding model. |
 | **Retrieval benchmark** (`scripts/retrieval_bench.py`) | Checks whether the labelled page of each key point reaches the draft context, with no draft LLM calls | Lets retrieval changes be judged by numbers at $0 and in about a minute, instead of by full evals. |
@@ -179,7 +181,8 @@ The index, the embedding model and the reranker are baked into the image at buil
 | Model cites `chunk_id` + quote; code fills document and page | Model writes the full citation | Page numbers and file names can't be invented if the model never writes them. |
 | Deterministic quote check before any LLM judge | LLM judge only | Free, exact, and not fooled by fluent text. The judge is optional and the optimizer decides whether it's worth its cost (it was over-strict, so it was turned off). |
 | LanceDB embedded + local embeddings | Hosted vector DB, OpenAI embeddings | One command to run, no extra service or API key, $0 per query. |
-| Curated supersession/amendment registry | Infer conflicts with an LLM | 16 fixed documents: curating once is exact; inference would be a new source of errors. |
+| Curated supersession/amendment registry, anchored by quotes and checked by tests | Infer conflicts with an LLM; key amendments by clause number | 16 fixed documents: curating once is exact; inference would be a new source of errors. Clause numbers are not reliably recoverable from PDFs (only 1 of 7 clause-keyed amendments ever matched), quotes are. |
+| Hybrid chunking with size cap | Clause-only; plain recursive | Measured (48 key points): clause-only 47/48, recursive 1,000 chars 44/48, hybrid 48/48 with ~15% smaller context; the cap keeps unstructured documents searchable. |
 | Price as the "strength" order in the search | Benchmark every model first | Works for any new models.yaml with no code change; real quality is then measured on the eval set. |
 | Sliding window limiter | Token bucket | A full bucket admits 2× the limit in its first minute. |
 | Redis optional | Redis always | Default stays one command with no extra service; scale-out is opt-in. |
@@ -252,21 +255,22 @@ deploy/                nginx.conf, prometheus.yml, grafana/
 | Validate | Every file in `data/raw/` must be in the registry with a matching SHA-256; unknown or changed files are rejected. |
 | PDF parse (PyMuPDF) | Per page: lines repeated at the page edges across pages are treated as header/footer and removed. For docs 13 and 14, small-font text in the lower part of the page (footnotes) is removed. Doc 16 is a garbled tracked-changes export, so only pages 4–55 are used. |
 | DOCX parse | python-docx; list numbering (`numPr`) is rebuilt so clause numbers like "6.2" survive. Word has no pages, so citations carry `page: null` plus a `section` ("Criterion 6", "Clause 4"). |
-| Chunk | Split at clause starts (regexes for "2.4.1", "(a)", "Regulation 25", etc.), merge pieces under 450 characters, split over 1,600. Never crosses a page. Result: **1,102 chunks**. |
+| Chunk | **Hybrid** (`planner/ingest/chunker.py`). Pages with clause markers ("2.4.1", "A.", "24. (1)", "3)", "Regulation 25"): split at clause starts, merge pieces under 450 characters, split at 1,600. Pages without markers, and any piece over 2,000 characters (one huge line, an unnumbered Word file): recursive split (paragraph → line → sentence → word, ~1,000 characters, 150 overlap). Amounts and times ("1.5 crore", "10.00 am", "2.5 %") and words ("Chapter on fees") are not clause labels. Never crosses a page. Result: **1,203 chunks**, the largest 1,740 characters. |
 | Chunk record | `chunk_id, doc_id, document (file name), page, clause, section, text, date, issuer, status, authority_rank` |
+| Safety checks | A registered document that yields no chunks stops ingest with `IngestError` ("scanned or image-only? OCR is not supported"); PDFs where most pages have under 30 characters of text log a warning; `index_info.json` counts pages per parse method and low-text pages. |
 | Index | Each chunk is indexed with a contextual header (document title, issuer, date, section) + its text: `bge-small-en-v1.5` embeddings (fastembed, ONNX on CPU) and a BM25 full-text index in LanceDB. The model still sees and is checked against the plain text. `index_info.json` records the corpus hash. |
 
 ### 3.3 Retrieval algorithm (`Retriever.retrieve_sync`)
 
 Values come from `config/pipeline.yaml`.
 
-1. **Queries:** the scenario itself plus the analyze step's search queries, expanded with a small synonym map from scenario wording to the circulars' wording (e.g. "hidden logic" → "black box algo, logic not disclosed").
+1. **Queries:** the scenario itself plus the analyze step's search queries, expanded with a small synonym map from scenario wording to the circulars' wording (`config/synonyms.yaml`, domain-specific; `retrieval.synonyms_file: null` turns it off; measured: off costs 2 of 48 key points) (e.g. "hidden logic" → "black box algo, logic not disclosed").
 2. **Search:** for each query, take the top `per_query_k = 20` hits from the vector index and the top 20 from BM25.
 3. **Fuse:** Reciprocal Rank Fusion, `score += 1 / (60 + rank + 1)` per list, summed across queries and both retrievers. Each query's own best chunk is remembered.
 4. **In force:** multiply the score of chunks from superseded documents by `superseded_penalty = 0.5`, so the successor ranks first but the old text is still findable for "what changed" questions.
 5. **Rerank:** the top `rerank_candidates = 16` go to a cross-encoder (`jina-reranker-v1-turbo-en`, chosen by `scripts/retrieval_bench.py`), which scores each against the scenario, reading the first `rerank_chars = 400` characters of each.
 6. **Select:** `final_k = 14` chunks. Up to half the slots are reserved for each query's best chunk, so one dominant topic can't crowd out the others.
-7. **Amendments:** for each selected chunk whose clause is amended (registry, prefix match on the clause number), add the most similar chunk (cosine) of the amending document. Example: doc 05 ¶2.4.1.1 pulls in doc 08.
+7. **Amendments:** each amendment in `documents.yaml` is anchored by quotes: the amended text (page + quote) and the amending text (document + page + quote). At startup the retriever links every chunk containing an active amendment's target quote to the chunk containing the amending quote. When a linked chunk is selected, its amending chunk is added, and the context header shows the amending **quote** (`AMENDED: 2.4.1 by doc 08 p1: "2.4.1.1 Client Direct API … Member Frontend for Retail Algo (IBT and STWT)"`). Only `basis: explicit` amendments are active; `derived` (04 ← 02) and `inferred` (05 ¶2.4 ← 08) are kept on record for human review and never reach the model. All 5 explicit amendments fire (before this fix, matching by clause-number string meant only 1 of 7 ever fired).
 8. **Evidence check:** a sub-question whose best cosine similarity to all selected chunks is below `min_evidence_cosine = 0.55` is marked *unsupported*. It is passed to the draft step as "likely open", and added to open questions if the draft didn't cover it.
 9. **Pack:** format chunks as `[chunk_id | doc | date | status | page | section]` + text, within `context_token_budget = 7000` tokens.
 
@@ -432,7 +436,10 @@ Errors are always `{"error": {"type", "message"}}`:
 
 | Suite | What it proves |
 |---|---|
-| `tests/test_ingest.py` | Registry, checksums, amendments lookup, chunking |
+| `tests/test_ingest.py` | Registry, checksums, amendment lookup by quote, chunking |
+| `tests/test_registry.py` | Every amendment quote is on its stated page; every explicit amendment fires; derived/inferred ones never reach the model; the amending quote appears in the context |
+| `tests/test_chunking.py` | Clause-label false positives, recursive fallback with overlap, size caps (huge line, unnumbered Word file), scanned PDF stops ingest |
+| `tests/test_tables.py` | Table-aware parsing (off by default) and its fallbacks |
 | `tests/test_gateway.py` | Retries, fallback, key rotation, limiter never exceeds RPM/TPM, ledger never overspends under 50 parallel requests, JSON repair |
 | `tests/test_api.py` | Response shape, error envelope, SSE, auth, caps |
 | `tests/test_optimize.py` | Search picks the cheapest passing combination, budget stop, CSV/YAML output, unknown models in `selected.yaml` |
@@ -441,4 +448,4 @@ Errors are always `{"error": {"type", "message"}}`:
 | `scripts/loadtest.py`, `scripts/limiter_proof.py` | Real parallel load; multi-process limits against real Redis |
 | `scripts/retrieval_bench.py` | Retrieval quality and latency per setup, no draft LLM calls |
 
-60 server tests + 8 client tests. All run offline with the `fake` adapter (and fakeredis); CI runs them on every push.
+88 server tests + 8 client tests. All run offline with the `fake` adapter (and fakeredis); CI runs them on every push.

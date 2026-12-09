@@ -44,7 +44,7 @@ scenario ──►│ analyze (LLM) ─► retrieve (no LLM) ─► draft (LLM) 
 | Component | What it does | Why |
 |---|---|---|
 | `config/documents.yaml` | Records each document's checksum, date, issuer, authority rank, in-force status, superseded-by, and clause-level amendments. | It encodes "the rule currently in force wins". There are only 16 documents, and supersession is a legal judgement, so it is hand-curated. |
-| Ingestion (`planner/ingest`) | Extracts page-exact text, strips repeated headers and footers, and drops footnotes holding repealed text (docs 13/14). Chunks are cut at clause boundaries and never cross a page. DOCX list numbering is rebuilt so citations read "Criterion 6". | Citations need a real page and a real quote. |
+| Ingestion (`planner/ingest`) | Extracts page-exact text, strips repeated headers and footers, and drops footnotes holding repealed text (docs 13/14). Hybrid chunking: clause boundaries where the text has clause numbers, a recursive splitter (with overlap) where it doesn't, and a 2,000-character cap everywhere; chunks never cross a page. DOCX list numbering is rebuilt so citations read "Criterion 6". A document that yields no text (e.g. a scanned PDF) stops ingest with a clear error. | Citations need a real page and a real quote; the fallback and cap keep unstructured documents searchable. |
 | Retrieval (`planner/retrieval`) | Runs LanceDB vector search and BM25 per query, then: RRF fusion → penalty for superseded documents → cross-encoder rerank (jina-reranker-v1-turbo) → amendment linking (an amended clause pulls in its amending document) → token-budget packing → evidence check. | BM25 catches exact regulatory terms; embeddings catch paraphrases. Reranking keeps the expensive LLM context small. |
 | `analyze` step | Turns the scenario into actors, sub-questions and search queries in the regulators' wording. | Better recall. |
 | `draft` step | Returns plan JSON that cites a `chunk_id` plus a verbatim quote. The code fills in document, page and section. | The model can't invent page numbers. |
@@ -52,7 +52,7 @@ scenario ──►│ analyze (LLM) ─► retrieve (no LLM) ─► draft (LLM) 
 | Gateway (`planner/llm`) | Handles retries, fallback, rate limits and budgets. See "Concurrency, failure and cost". | Assignment §4.3. |
 | Optimizer (`planner/optimize`) | Searches for the cheapest model per step that meets the quality bar. See "Choosing models automatically". | Assignment §4.2. |
 
-**Conflict handling.** Superseded documents (10 → 11, 13 → 14) are penalised in retrieval and their citations are dropped in verification. Amended clauses (05/06 amended by 08; 01's dates extended by 02) are shown to the model with an `AMENDED` tag, and the amending text is always retrieved alongside. The prompt states the precedence rules:
+**Conflict handling.** Superseded documents (10 → 11, 13 → 14) are penalised in retrieval and their citations are dropped in verification. Amended clauses (05/06 amended by 08; 01's dates extended by 02) are anchored in `documents.yaml` by quotes on both sides; when one is retrieved, the amending passage is retrieved alongside and the model sees the amending quote in an `AMENDED` tag. Only amendments the documents state explicitly are active; derived or inferred ones (04 ← 02, 05 ¶2.4 ← 08) wait for human review and never reach the model. `tests/test_registry.py` checks every quote against the documents. The prompt states the precedence rules:
 - newer beats older;
 - a regulation beats a circular, which beats an FAQ.
 
@@ -228,6 +228,8 @@ These stay per process:
 
   Table-aware parsing (`ingest.tables` in `config/pipeline.yaml`, PyMuPDF `find_tables()` → markdown rows, per-page fallback to flat text) is built but off by default: page recall unchanged (97.9%), verifier drops 3.1% → 1.6%, but one full eval scored lower (0.967 → 0.933, `reports/eval_tables`), so it waits for repeated runs.
 
+  **Hybrid chunking** (after an independent review of how corpus-specific the ingestion was): clause-only 47/48, plain recursive at 1,000 characters 44/48, hybrid **48/48** with ~15% less context; turning the synonyms file off costs 2 key points, so it stays on as a config file.
+
   Bigger embedding models were worse, so the reranker, not the embedding model, was the bottleneck. In the full eval above, the new retrieval raised key-point recall from 0.896 to 0.977 and accuracy from 0.926 to 0.960, at slightly lower cost. Two scenarios got worse on citation or category checks, but in both the expected page was in the context: the draft model cited another page. One run each, so treat ±1 scenario as noise.
 
 - **Optimizer run:** it tried 5 of 36 combinations, spent $0.074 of its $5 budget and took 4.5 minutes. It ran on 10 scenarios and 3 models because of the free tier's limit of 50 requests per account per day. Re-run it on all 22 scenarios with `python -m planner optimize`.
@@ -267,7 +269,9 @@ The tests use a fake provider (`api: fake`) with configurable latency and inject
 - 25 parallel requests within RPM limits;
 - fallback when the primary model fails;
 - the optimizer choosing the cheapest passing combination and staying within its budget.
-- scale-out against an in-memory Redis (`fakeredis`): two app instances share the answer cache and the inbound limit, and Redis errors never fail a request.
+- scale-out against an in-memory Redis (`fakeredis`): two app instances share the answer cache and the inbound limit, and Redis errors never fail a request;
+- the registry: every amendment quote is on its stated page and every explicit amendment fires;
+- chunking: no false clause labels for amounts or times, recursive fallback, size caps, and a scanned PDF stopping ingest.
 
 ## Layout
 
