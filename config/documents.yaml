@@ -2,22 +2,37 @@
 # - sha256: ingest refuses files whose checksum does not match (file validation).
 # - authority_rank: higher wins on conflict (regulation > SEBI circular > NSE circular > FAQ).
 # - status: in_force | superseded | partially_amended
-# - amendments: clause-level changes made by a later document; retrieval pulls the
-#   amending document in whenever an amended clause is retrieved.
+# - amendments: clause-level changes made by a later document, anchored by QUOTES on both
+#   sides (target: page + quote in this document; by: doc + page + quote in the amending
+#   document). A retrieved chunk that contains the target quote pulls in the amending chunk,
+#   and the drafting model sees the amending quote next to it. tests/test_registry.py checks
+#   that every quote is on its page and that every explicit amendment fires.
+#   basis: explicit (the amending text names the change) is active; derived / inferred are
+#   kept on record for human review and never reach the model.
 as_of: "2026-12-07"
-
+# PDFs → Validate → Parse → Chunk → Store as JSONL
 documents:
   - id: "01"
     file: 01_SEBI_2025-02-04_Retail-Algo-Framework.pdf
+    # Even a small change in the PDF produces a different SHA-256 hash.
     sha256: b9299765c9202d92ee5e3204ee0793ed09d3781dbe1a9e4edf0d2d0a4e304a92
     title: SEBI circular - Safer participation of retail investors in algorithmic trading
     issuer: SEBI
+  # Means the circular was issued on February 4, 2025 ("February 4, 2025" on its page 1)
     date: "2025-02-04"
     kind: circular
+    # A numerical priority assigned to a document.
     authority_rank: 80
+    # Tells whether a document is currently applicable or has been modified/replaced-is_force,partially_amended,superseded
     status: partially_amended
+    # Tracks which document changes which clause of another document
     amendments:
-      - {clause: "7", by: "02", note: "Implementation date (Aug 1 2025) extended; framework applies to all brokers from Apr 1 2026"}
+    # clause 7 of current one is updated and document 2 made the change and note explain the changed 
+      - clause: "7(b)"
+        target: {page: 6, quote: "The provisions of this circular shall be applicable with effect from August 01, 2025"}
+        by: {doc: "02", page: 2, quote: "W.e.f. April 01, 2026, algo framework specified in circular dated February 04, 2025 along with implementation standards and detailed operational modalities (issued by exchanges) will be applicable for all stock brokers"}
+        basis: explicit
+        note: "Timeline extended: Oct 1, 2025 for brokers who are ready (02 para 4, glide-path milestones), all brokers from Apr 1, 2026 (02 para 8)"
 
   - id: "02"
     file: 02_SEBI_2025-09-30_Glide-Path.pdf
@@ -51,7 +66,11 @@ documents:
     authority_rank: 60
     status: partially_amended
     amendments:
-      - {clause: "implementation date", by: "02", note: "Aug 1 2025 date superseded by SEBI glide path"}
+      - clause: "implementation date"
+        target: {page: 1, quote: "the implementation date of the above framework is 1st August 2025"}
+        by: {doc: "02", page: 2, quote: "W.e.f. April 01, 2026, algo framework specified in circular dated February 04, 2025 along with implementation standards and detailed operational modalities (issued by exchanges) will be applicable for all stock brokers"}
+        basis: derived   # 04 takes its date from SEBI 01; 02 extends 01 but never names 04
+        note: "Needs human review: derived by comparing 04 with 01 and 02"
 
   - id: "05"
     file: 05_NSE_2025-07-22_Annexure-I_Operational-Modalities.pdf
@@ -63,9 +82,19 @@ documents:
     authority_rank: 60
     status: partially_amended
     amendments:
-      - {clause: "2.1", by: "08", note: "Row 5 Client Direct API now includes Member Frontend/Internet or Mobile apps"}
-      - {clause: "2.4", by: "08", note: "Retail algos via member frontend (IBT/STWT) now permitted"}
-      - {clause: "2.4.1.1", by: "08", note: "Client Direct API / Member Frontend for Retail Algo (IBT and STWT)"}
+      - clause: "2.1 (table row 5)"
+        target: {page: 2, quote: "Client Direct API (Facility provided by TM to Clients to send order messages through API, other than the above options)"}
+        by: {doc: "08", page: 1, quote: "Para 2.1 Revised Identification for first 12-digits of NNF ID – point 5 of the table to be read as"}
+        basis: explicit
+      - clause: "2.4.1"
+        target: {page: 3, quote: "2.4.1. 1st level category (Front end)"}
+        by: {doc: "08", page: 1, quote: "2.4.1.1 Client Direct API (Clients other than DMA clients without TM front end with all order attributes like Direct API) / Member Frontend for Retail Algo (IBT and STWT)"}
+        basis: explicit
+      - clause: "2.4"
+        target: {page: 3, quote: "will NOT be allowed. In cases of IBT and STWT the front end should be only with TMs own front end"}
+        by: {doc: "08", page: 1, quote: "2.4.1.1 Client Direct API (Clients other than DMA clients without TM front end with all order attributes like Direct API) / Member Frontend for Retail Algo (IBT and STWT)"}
+        basis: inferred  # 08 revises 2.4.1, not this sentence of 2.4
+        note: "Needs human review: whether 08's new 2.4.1.1 category lifts 2.4's IBT/STWT restriction"
 
   - id: "06"
     file: 06_NSE_2025-07-22_Annexure-2_Empanelment-Criteria.docx
@@ -78,8 +107,14 @@ documents:
     authority_rank: 60
     status: partially_amended
     amendments:
-      - {clause: "Criterion 6", by: "08", note: "Only ISO 27001:2022 required; provisional empanelment, certify within 3 months"}
-      - {clause: "Criterion 13", by: "08", note: "Half-yearly VAPT reports"}
+      - clause: "Criterion 6"
+        target: {page: null, quote: "Criteria related to ISO certification (New) - 27001:2022, CMM (Capability maturity Mode) certification"}
+        by: {doc: "08", page: 3, quote: "the empanelment will be a provisional empanelment subject to completion of the ISO certification within 3 months"}
+        basis: explicit
+      - clause: "Criterion 13"
+        target: {page: null, quote: "VAPT reports covering assessment of the Application, APIs, Infrastructure along with Closure report (ATR) from CERT-In empanelled auditor"}
+        by: {doc: "08", page: 3, quote: "(half yearly) VAPT reports covering assessment of the Application, APIs, Infrastructure"}
+        basis: explicit
 
   - id: "07"
     file: 07_NSE_2025-07-22_Annexure-9_Client-Terms.docx
