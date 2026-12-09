@@ -191,6 +191,8 @@ The index, the embedding model and the reranker are baked into the image at buil
 
 ### 2.7 Measured results
 
+**Final (judge-graded, 22 scenarios × 3 runs, 95% intervals, `reports/eval_final`):** quality **0.885 [0.830, 0.935]**, accuracy 0.865 [0.798, 0.927], key-point recall 0.807 [0.694, 0.908], citation recall 0.903, hallucination 0.035 [0.017, 0.054], context recall 0.950, $0.0038/answer, p50 27 s. Misses: 27 drafting vs 2 retrieval. The rows below are earlier keyword-scored single runs, kept for history; they are not directly comparable.
+
 All runs use OpenRouter free models with reference prices (see `config/models.yaml`); reports are in `reports/`.
 
 | What | Result |
@@ -369,6 +371,8 @@ Search space: `models^steps` (for example 3 models × 3 steps with verify option
 Our run: 5 of 36 combinations tried, $0.074 spent, quality 0.894, **$0.0038 per answer, −75%** vs the strongest model on every step.
 
 ### 3.11 Scoring (`evaluation/scorer.py`)
+
+Uncertainty and diagnostics (`evaluation/stats.py`, `evaluation/runner.py`): `--repeats N`; means with 95% bootstrap intervals over scenarios; paired per-scenario comparison (`scripts/compare_evals.py`); context recall and retrieval/drafting miss classes; judge (`[gemini-flash-lite, groq-gpt-oss-20b]`, a different model family from the drafter) with keyword scoring kept alongside and calibrated against human labels (`scripts/judge_calibration.py`); `ragas.jsonl` export; `scripts/merge_eval_runs.py` excludes only answers lost to the evaluating machine's network.
 
 Each scenario has `category` (allowed / not_allowed / unsettled / amended), `key_points` (with keyword alternatives) and `expected_citations` (document + page).
 

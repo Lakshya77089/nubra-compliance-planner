@@ -82,6 +82,7 @@
   <li><b>Retrieval</b> was rebuilt after profiling (below). Quality held despite the smaller models, helped by the retrieval fix in section 4; that run changed both at once, so their effects are not separated.</li>
 </ul>
 <p><b>Retrieval, measured separately ($0):</b> <code>scripts/retrieval_bench.py</code> checks whether the labelled page (&plusmn;1) of each of 48 key points reaches the draft context, with no draft calls. Of 9 local setups, bigger embedding models scored <i>worse</i> (75&ndash;88%) and a 2&nbsp;GB reranker matched the best but took 21&nbsp;s; chunk headers + jina-turbo raised it from 91.7% to <b>97.9%</b> and was faster (1.56 &rarr; 1.24&nbsp;s). Full eval, same models: quality 0.939 &rarr; <b>0.967</b>, key-point recall 0.896 &rarr; 0.977, $0.0042 &rarr; $0.0040, p95 74 &rarr; 52&nbsp;s.</p>
+<p><b>Final (judge-graded, 3 runs, 95% CI):</b> quality <b>0.885 [0.83, 0.94]</b>, hallucination 3.5%, context recall 95%; 27 drafting vs 2 retrieval misses. Earlier figures: keyword-scored single runs.</p>
 <p>The <b>judge</b> is the third saving: off, it costs nothing and quality rises, because the over-strict judge was turning correct claims into open questions (section 4).</p>
 
 <h2>4. A wrong answer it produced, how I caught it, what changed</h2>

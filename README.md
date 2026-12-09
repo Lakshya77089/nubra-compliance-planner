@@ -119,7 +119,9 @@ The chosen step's fallback chain is the next stronger models, then cheaper ones.
 ## Evaluation
 
 ```bash
-python -m planner eval --eval eval/scenarios.jsonl          # -> reports/eval/{report.md,summary.json,results.jsonl}
+python -m planner eval --eval eval/scenarios.jsonl --repeats 3   # -> reports/eval/{report.md,summary.json,results.jsonl,ragas.jsonl}
+python scripts/compare_evals.py reports/eval_before reports/eval_after   # paired comparison, says "noise" or "better/worse"
+python scripts/judge_calibration.py sample reports/eval --n 30          # blind labelling sheet; then: ... score
 ```
 
 `eval/scenarios.jsonl` has 22 scenarios: 6 allowed, 7 not allowed, 4 unsettled by the documents, and 5 where an older document was amended or replaced. Each scenario lists the key points a correct answer must contain, keyword groups for checking them, and the expected source documents and pages. Every expected page was checked to contain its key point's wording.
@@ -135,6 +137,15 @@ python -m planner eval --eval eval/scenarios.jsonl          # -> reports/eval/{r
 | cost per answer | The sum of the real token usage of every call in the request, priced from `models.yaml`. |
 | latency | p50 and p95 of end-to-end request time. |
 | quality (optimizer objective) | `0.8·accuracy + 0.2·(1 − hallucination rate)` |
+| context recall | Share of key points whose expected page (±1) was among the chunks the drafting model saw. Computed exactly from the labels, no LLM. |
+| miss type | Every missed key point is classified: **retrieval** (its page never reached the model) or **drafting** (the page was in the context; the answer missed it). This says which half of the pipeline to fix. |
+| citation support | Share of quote-valid citations that the judge says actually support their claim. |
+
+**Uncertainty.** The free models vary between runs even at temperature 0 (a control re-run of unchanged code moved quality by 0.05). So `--repeats N` runs each scenario N times, and every headline number is a mean with a **95% bootstrap interval over scenarios** (`planner/evaluation/stats.py`), plus the spread of the per-run means. `scripts/compare_evals.py` compares two setups **scenario by scenario** (paired bootstrap of the differences) and calls a change real only if its interval excludes zero.
+
+**Judge.** `evaluation.judge_model` is a fixed chain, `[gemini-flash-lite, groq-gpt-oss-20b]`: a different provider and model family from the drafting models, so the system isn't graded by its own model. Keyword scoring is still computed for every key point, and the report shows judge-vs-keyword agreement. `scripts/judge_calibration.py` produces a blind sheet of about 30 key-point decisions (disagreements first) for a person to label, then reports judge and keyword agreement with the human, and Cohen's kappa. Without a configured key, the judge is skipped and keyword scoring is used.
+
+**Why not RAGAS as the main metric.** The brief defines hallucination per citation ("a citation that does not say what is claimed"); RAGAS faithfulness checks statements against the whole retrieved context, a weaker test. It also needs several judge calls per answer per metric. RAGAS's context recall is computed here exactly from the labels. Every run also writes `ragas.jsonl` (`user_input`, `response`, `retrieved_contexts`, `reference`), so the same answers can be re-scored with RAGAS without re-running the pipeline.
 
 ## Concurrency, failure and cost
 
@@ -206,6 +217,16 @@ These stay per process:
 - `python scripts/limiter_proof.py` proves the same with 3 OS processes against a real Redis: no window exceeded the RPM limit, and spend never passed the budget.
 
 ## Results (OpenRouter free models, reference prices)
+
+**Final measurement** (`reports/eval_final`: 22 scenarios × 3 runs, judge-graded, 95% intervals; 24 answers lost to a network outage on the evaluating machine were re-run and are excluded, as the report states):
+
+| Quality | Accuracy | Key-point recall | Citation recall | Hallucination | Context recall | $/answer | p50 / p95 |
+|---|---|---|---|---|---|---|---|
+| **0.885** [0.830, 0.935] | 0.865 [0.798, 0.927] | 0.807 [0.694, 0.908] | 0.903 [0.828, 0.972] | 0.035 [0.017, 0.054] | 0.950 | 0.0038 | 27 s / 46 s |
+
+- Per-run quality 0.878 / 0.896 / 0.882: stable once graded by the judge.
+- **27 drafting misses vs 2 retrieval misses:** the right page reaches the model 95% of the time; remaining errors are in the draft step.
+- The judge is stricter than keyword scoring (key-point recall 0.81 vs 0.90; they agree on 87% of key points), and it catches quotes that exist but don't support their claim (hallucination 3.5% vs ~0% before). **Numbers below were keyword-scored single runs and are not directly comparable.**
 
 | | Quality | Hallucination | $/answer | p50 / p95 |
 |---|---|---|---|---|

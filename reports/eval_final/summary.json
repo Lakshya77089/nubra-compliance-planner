@@ -1,0 +1,49 @@
+{
+  "n": 64,
+  "errors": 0,
+  "accuracy": 0.865,
+  "quality": 0.884948,
+  "key_point_recall": 0.807292,
+  "citation_recall": 0.903125,
+  "category_ok": 1.0,
+  "hallucination_rate": 0.035258,
+  "citation_precision": 0.966715,
+  "cost_per_answer_usd": 0.003763,
+  "judge_cost_usd": 0.098988,
+  "p50_ms": 26965,
+  "p95_ms": 45663,
+  "repeats": 3,
+  "n_scenarios": 22,
+  "key_point_recall_keyword": 0.901823,
+  "judge_agreement": 0.872222,
+  "citation_support": 0.970756,
+  "context_recall": 0.949713,
+  "misses_retrieval": 2,
+  "misses_drafting": 27,
+  "quality_ci_lo": 0.82993,
+  "quality_ci_hi": 0.935348,
+  "accuracy_ci_lo": 0.79803,
+  "accuracy_ci_hi": 0.926768,
+  "key_point_recall_ci_lo": 0.694444,
+  "key_point_recall_ci_hi": 0.90846,
+  "citation_recall_ci_lo": 0.827778,
+  "citation_recall_ci_hi": 0.971717,
+  "hallucination_rate_ci_lo": 0.017378,
+  "hallucination_rate_ci_hi": 0.054398,
+  "run_quality_min": 0.878152,
+  "run_quality_max": 0.895582,
+  "judged_by": {
+    "gemini-flash-lite": 63,
+    "none (judge failed, keyword scoring)": 1
+  },
+  "run_quality": [
+    0.878152,
+    0.895582,
+    0.882079
+  ],
+  "merged_from": [
+    "reports/eval_final_r3",
+    "reports/eval_final_r3_rerun"
+  ],
+  "excluded_network_errors": 24
+}

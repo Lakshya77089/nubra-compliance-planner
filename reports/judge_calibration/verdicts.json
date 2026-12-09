@@ -1,0 +1,212 @@
+[
+ {
+  "item": 0,
+  "judge": true,
+  "keyword": true,
+  "scenario": "s11",
+  "kp": "fee_cap"
+ },
+ {
+  "item": 1,
+  "judge": true,
+  "keyword": true,
+  "scenario": "s14",
+  "kp": "not_covered"
+ },
+ {
+  "item": 2,
+  "judge": true,
+  "keyword": true,
+  "scenario": "s06",
+  "kp": "whitebox"
+ },
+ {
+  "item": 3,
+  "judge": true,
+  "keyword": true,
+  "scenario": "s05",
+  "kp": "ibt_allowed"
+ },
+ {
+  "item": 4,
+  "judge": true,
+  "keyword": true,
+  "scenario": "s12",
+  "kp": "alt"
+ },
+ {
+  "item": 5,
+  "judge": true,
+  "keyword": true,
+  "scenario": "s02",
+  "kp": "ra_blackbox"
+ },
+ {
+  "item": 6,
+  "judge": false,
+  "keyword": true,
+  "scenario": "s18",
+  "kp": "doc11"
+ },
+ {
+  "item": 7,
+  "judge": false,
+  "keyword": true,
+  "scenario": "s01",
+  "kp": "auth"
+ },
+ {
+  "item": 8,
+  "judge": true,
+  "keyword": true,
+  "scenario": "s01",
+  "kp": "static_ip"
+ },
+ {
+  "item": 9,
+  "judge": false,
+  "keyword": true,
+  "scenario": "s18",
+  "kp": "doc11"
+ },
+ {
+  "item": 10,
+  "judge": false,
+  "keyword": true,
+  "scenario": "s03",
+  "kp": "own_trades"
+ },
+ {
+  "item": 11,
+  "judge": true,
+  "keyword": true,
+  "scenario": "s21",
+  "kp": "empanelled_only"
+ },
+ {
+  "item": 12,
+  "judge": true,
+  "keyword": true,
+  "scenario": "s21",
+  "kp": "oauth"
+ },
+ {
+  "item": 13,
+  "judge": true,
+  "keyword": true,
+  "scenario": "s07",
+  "kp": "register"
+ },
+ {
+  "item": 14,
+  "judge": false,
+  "keyword": true,
+  "scenario": "s01",
+  "kp": "tech_savvy"
+ },
+ {
+  "item": 15,
+  "judge": true,
+  "keyword": false,
+  "scenario": "s13",
+  "kp": "conflict"
+ },
+ {
+  "item": 16,
+  "judge": true,
+  "keyword": true,
+  "scenario": "s20",
+  "kp": "responsible"
+ },
+ {
+  "item": 17,
+  "judge": true,
+  "keyword": true,
+  "scenario": "s12",
+  "kp": "no_creds"
+ },
+ {
+  "item": 18,
+  "judge": false,
+  "keyword": true,
+  "scenario": "s18",
+  "kp": "doc11"
+ },
+ {
+  "item": 19,
+  "judge": false,
+  "keyword": false,
+  "scenario": "s03",
+  "kp": "own_trades"
+ },
+ {
+  "item": 20,
+  "judge": false,
+  "keyword": true,
+  "scenario": "s17",
+  "kp": "institutional"
+ },
+ {
+  "item": 21,
+  "judge": false,
+  "keyword": true,
+  "scenario": "s11",
+  "kp": "exempt"
+ },
+ {
+  "item": 22,
+  "judge": false,
+  "keyword": true,
+  "scenario": "s01",
+  "kp": "principal"
+ },
+ {
+  "item": 23,
+  "judge": false,
+  "keyword": true,
+  "scenario": "s01",
+  "kp": "principal"
+ },
+ {
+  "item": 24,
+  "judge": false,
+  "keyword": true,
+  "scenario": "s21",
+  "kp": "audit_trail"
+ },
+ {
+  "item": 25,
+  "judge": false,
+  "keyword": true,
+  "scenario": "s12",
+  "kp": "no_exec"
+ },
+ {
+  "item": 26,
+  "judge": true,
+  "keyword": true,
+  "scenario": "s15",
+  "kp": "fresh"
+ },
+ {
+  "item": 27,
+  "judge": false,
+  "keyword": true,
+  "scenario": "s11",
+  "kp": "exempt"
+ },
+ {
+  "item": 28,
+  "judge": false,
+  "keyword": true,
+  "scenario": "s12",
+  "kp": "alt"
+ },
+ {
+  "item": 29,
+  "judge": true,
+  "keyword": true,
+  "scenario": "s03",
+  "kp": "no_shared_key"
+ }
+]
