@@ -14,3 +14,4 @@ data/optimize_cache.db
 data/ledger.json
 data/bench/
 /Compliance Planner - Documents-*/
+data/parse_cache/

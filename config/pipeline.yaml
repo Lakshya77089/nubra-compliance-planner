@@ -30,3 +30,6 @@ gateway:
   backoff_max_s: 8.0
   limiter_max_wait_s: 120   # queue this long for a model at its RPM/TPM limit before falling back
   json_repair_retries: 1
+
+ingest:
+  tables: false   # PyMuPDF find_tables -> markdown rows, per-page fallback to flat text (planner/ingest/pdf.py)

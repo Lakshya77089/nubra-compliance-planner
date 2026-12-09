@@ -19,7 +19,9 @@ import numpy as np
 import pyarrow as pa
 
 from planner.config import load_pipeline
-from planner.ingest.build import INDEX_DIR, Chunk, build_corpus, load_chunks, write_corpus
+from collections import Counter
+
+from planner.ingest.build import Chunk, build_corpus, corpus_dir, load_chunks, tables_enabled, write_corpus
 from planner.registry import ROOT, load_registry
 
 
@@ -72,8 +74,9 @@ def corpus_hash(chunks: list[Chunk], model: str, headers: bool = False) -> str:
 def build_index(rebuild_corpus: bool = True) -> dict:
     """ingest -> embed (batched) -> LanceDB table with vector + FTS indexes."""
     cfg = load_pipeline()["retrieval"]
-    if rebuild_corpus or not (INDEX_DIR / "chunks.jsonl").exists():
-        chunks, pages = build_corpus(load_registry())
+    parse_stats: Counter = Counter()
+    if rebuild_corpus or not (corpus_dir() / "chunks.jsonl").exists():
+        chunks, pages = build_corpus(load_registry(), stats=parse_stats)
         write_corpus(chunks, pages)
     chunks = load_chunks()
     headers = bool(cfg.get("contextual_headers", False))
@@ -102,6 +105,7 @@ def build_index(rebuild_corpus: bool = True) -> dict:
     tbl.create_fts_index("search_text", replace=True)
     info = {"corpus_hash": corpus_hash(chunks, cfg["embedding_model"], headers), "chunks": len(chunks),
             "embedding_model": cfg["embedding_model"], "contextual_headers": headers,
+            "tables": tables_enabled(), "pdf_pages_by_parse_method": dict(parse_stats),
             "dim": int(vectors.shape[1])}
     (out / "index_info.json").write_text(json.dumps(info, indent=2))
     return info

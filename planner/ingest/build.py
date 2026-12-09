@@ -7,16 +7,42 @@ the quoted words really appear on the cited page.
 from __future__ import annotations
 
 import json
+import os
+from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from planner.ingest.chunker import chunk_clauses, chunk_page, normalize_ws
 from planner.ingest.docx_parser import parse_docx
-from planner.ingest.pdf import parse_pdf
+from planner.ingest.pdf import PARSER_VERSION, Page, parse_pdf
 from planner.registry import ROOT, Registry, load_registry, validate_files
 
 RAW_DIR = ROOT / "data" / "raw"
-INDEX_DIR = ROOT / "data" / "index"
+INDEX_DIR = ROOT / "data" / "index"  # default corpus location
+PARSE_CACHE = Path(os.environ.get("PARSE_CACHE_DIR", ROOT / "data" / "parse_cache"))
+
+
+def corpus_dir() -> Path:
+    """Where chunks.jsonl / pages.jsonl live; CORPUS_DIR lets benchmarks keep variants apart."""
+    return Path(os.environ.get("CORPUS_DIR", INDEX_DIR))
+
+
+def tables_enabled() -> bool:
+    from planner.config import load_pipeline
+    return bool((load_pipeline().get("ingest") or {}).get("tables", False))
+
+
+def _parse_pdf_cached(path: Path, meta, tables: bool) -> list[Page]:
+    """parse_pdf, cached per file checksum + options + parser version (table detection
+    takes ~40 s for the corpus; tests and re-ingests reuse the result)."""
+    key = f"{meta.sha256[:16]}-v{PARSER_VERSION}-t{int(tables)}-f{int(meta.strip_footnotes)}-r{meta.page_range}"
+    f = PARSE_CACHE / (key.replace(" ", "").replace("(", "").replace(")", "").replace(",", "_") + ".json")
+    if f.exists():
+        return [Page(**d) for d in json.loads(f.read_text(encoding="utf-8"))]
+    pages = parse_pdf(path, meta.page_range, meta.strip_footnotes, tables=tables)
+    PARSE_CACHE.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps([asdict(p) for p in pages], ensure_ascii=False), encoding="utf-8")
+    return pages
 
 
 @dataclass
@@ -43,8 +69,11 @@ class PageText:
     text: str
 
 
-def build_corpus(registry: Registry, raw_dir: Path = RAW_DIR) -> tuple[list[Chunk], list[PageText]]:
+def build_corpus(registry: Registry, raw_dir: Path = RAW_DIR, tables: bool | None = None,
+                 stats: Counter | None = None) -> tuple[list[Chunk], list[PageText]]:
+    """stats, if given, counts PDF pages per parse method (flat / tables / flat_fallback)."""
     validate_files(raw_dir, registry)
+    tables = tables_enabled() if tables is None else tables
     chunks: list[Chunk] = []
     pages: list[PageText] = []
     for meta in sorted(registry.docs.values(), key=lambda m: m.id):
@@ -66,7 +95,9 @@ def build_corpus(registry: Registry, raw_dir: Path = RAW_DIR) -> tuple[list[Chun
 
         if path.suffix.lower() == ".pdf":
             carried = None
-            for p in parse_pdf(path, meta.page_range, meta.strip_footnotes):
+            for p in _parse_pdf_cached(path, meta, tables):
+                if stats is not None:
+                    stats[p.method] += 1
                 pages.append(PageText(meta.id, meta.file, p.number, None, normalize_ws(p.text)))
                 raw_chunks, carried = chunk_page(p.text, p.number, carried)
                 for rc in raw_chunks:
@@ -79,7 +110,8 @@ def build_corpus(registry: Registry, raw_dir: Path = RAW_DIR) -> tuple[list[Chun
     return chunks, pages
 
 
-def write_corpus(chunks: list[Chunk], pages: list[PageText], out_dir: Path = INDEX_DIR) -> None:
+def write_corpus(chunks: list[Chunk], pages: list[PageText], out_dir: Path | None = None) -> None:
+    out_dir = out_dir or corpus_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
     with open(out_dir / "chunks.jsonl", "w", encoding="utf-8") as f:
         for c in chunks:
@@ -89,13 +121,13 @@ def write_corpus(chunks: list[Chunk], pages: list[PageText], out_dir: Path = IND
             f.write(json.dumps(asdict(p), ensure_ascii=False) + "\n")
 
 
-def load_chunks(out_dir: Path = INDEX_DIR) -> list[Chunk]:
-    with open(out_dir / "chunks.jsonl", encoding="utf-8") as f:
+def load_chunks(out_dir: Path | None = None) -> list[Chunk]:
+    with open((out_dir or corpus_dir()) / "chunks.jsonl", encoding="utf-8") as f:
         return [Chunk(**json.loads(l)) for l in f]
 
 
-def load_pages(out_dir: Path = INDEX_DIR) -> list[PageText]:
-    with open(out_dir / "pages.jsonl", encoding="utf-8") as f:
+def load_pages(out_dir: Path | None = None) -> list[PageText]:
+    with open((out_dir or corpus_dir()) / "pages.jsonl", encoding="utf-8") as f:
         return [PageText(**json.loads(l)) for l in f]
 
 
@@ -106,7 +138,7 @@ def main() -> None:
     by_doc: dict[str, int] = {}
     for c in chunks:
         by_doc[c.doc_id] = by_doc.get(c.doc_id, 0) + 1
-    print(f"{len(chunks)} chunks, {len(pages)} pages/sections -> {INDEX_DIR}")
+    print(f"{len(chunks)} chunks, {len(pages)} pages/sections -> {corpus_dir()}")
     print("chunks per doc:", by_doc)
 
 

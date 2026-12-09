@@ -48,6 +48,9 @@ VARIANTS: dict[str, dict] = {
     "embed-arctic-m": {"embedding_model": "snowflake/snowflake-arctic-embed-m"},
     "rerank-24x700": {"rerank_candidates": 24, "rerank_chars": 700},
     "headers+jina-turbo": {"contextual_headers": True, "reranker_model": "jinaai/jina-reranker-v1-turbo-en"},
+    # same retrieval as production, but the corpus is parsed with tables as markdown rows
+    "headers+jina+tables": {"contextual_headers": True, "reranker_model": "jinaai/jina-reranker-v1-turbo-en",
+                            "ingest_tables": True},
 }
 
 
@@ -94,21 +97,26 @@ def hit(chunks, cits, tol: int) -> bool:
 def run_variant(name: str, overrides: dict, scenarios: list[dict], analysis: dict) -> dict:
     base = yaml.safe_load((ROOT / "config" / "pipeline.yaml").read_text(encoding="utf-8"))
     cfg = copy.deepcopy(base)
+    overrides = dict(overrides)
+    tables = overrides.pop("ingest_tables", None)
     cfg["retrieval"].update(overrides)
+    cfg.setdefault("ingest", {})["tables"] = bool(tables)
     vdir = BENCH / name
     vdir.mkdir(parents=True, exist_ok=True)
     (vdir / "pipeline.yaml").write_text(yaml.safe_dump(cfg), encoding="utf-8")
     os.environ["PIPELINE_CONFIG"] = str(vdir / "pipeline.yaml")
     # variants that only change reranking share the baseline's index
     index_keys = ("embedding_model", "contextual_headers")
-    index_name = name if any(k in overrides for k in index_keys) else "baseline"
+    index_name = name if tables or any(k in overrides for k in index_keys) else "baseline"
     os.environ["LANCEDB_DIR"] = str(BENCH / index_name / "lancedb")
+    if tables:  # its own corpus (chunks.jsonl / pages.jsonl), parsed with tables
+        os.environ["CORPUS_DIR"] = str(BENCH / index_name / "corpus")
 
     from planner.retrieval.index import build_index, db_dir
     from planner.retrieval.retriever import Retriever
     if not (db_dir() / "index_info.json").exists():
         t = time.perf_counter()
-        build_index(rebuild_corpus=False)
+        build_index(rebuild_corpus=bool(tables))
         print(f"  built index for {index_name} in {time.perf_counter() - t:.0f}s", flush=True)
     r = Retriever()
     r.warm_up()
