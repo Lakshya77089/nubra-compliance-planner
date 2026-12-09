@@ -203,6 +203,8 @@ All runs use OpenRouter free models with reference prices (see `config/models.ya
 | Load test, 25 parallel, 1 process | 25/25 OK, p50 83 s, p95 94 s; summed costs = ledger increase ($0.095577) |
 | Load test, 25 parallel, 3 replicas + Redis | 25/25 OK, p50 90 s, p95 145 s; costs exact ($0.098547); busiest models peaked at exactly their 16 RPM limit |
 | Invented quotes caught by the verifier | 31 across two eval runs |
+| Robustness fixes vs unchanged code, same time window | quality **0.937 vs 0.918**, key-point recall 0.923 vs 0.871, $0.0038 vs $0.0040 per answer |
+| Run-to-run variance (same code, two runs) | quality 0.967 vs 0.918: differences under ~0.03 are noise |
 
 ### 2.8 Capacity and scaling limits
 

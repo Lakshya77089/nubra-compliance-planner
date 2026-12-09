@@ -228,6 +228,8 @@ These stay per process:
 
   Table-aware parsing (`ingest.tables` in `config/pipeline.yaml`, PyMuPDF `find_tables()` → markdown rows, per-page fallback to flat text) is built but off by default: page recall unchanged (97.9%), verifier drops 3.1% → 1.6%, but one full eval scored lower (0.967 → 0.933, `reports/eval_tables`), so it waits for repeated runs.
 
+  **Run-to-run variance:** the same code and models score differently between runs (free models, one run per setup). A control re-run of unchanged code scored 0.918 where an earlier run had 0.967, so treat differences under ~0.03 in quality as noise. In the same time window, the robustness fixes below scored **0.937** vs **0.918** for the unchanged code (`reports/eval_robustness`, `reports/eval_control_master`).
+
   **Hybrid chunking** (after an independent review of how corpus-specific the ingestion was): clause-only 47/48, plain recursive at 1,000 characters 44/48, hybrid **48/48** with ~15% less context; turning the synonyms file off costs 2 key points, so it stays on as a config file.
 
   Bigger embedding models were worse, so the reranker, not the embedding model, was the bottleneck. In the full eval above, the new retrieval raised key-point recall from 0.896 to 0.977 and accuracy from 0.926 to 0.960, at slightly lower cost. Two scenarios got worse on citation or category checks, but in both the expected page was in the context: the draft model cited another page. One run each, so treat ±1 scenario as noise.
