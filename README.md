@@ -38,14 +38,14 @@ scenario ──►│ analyze (LLM) ─► retrieve (no LLM) ─► draft (LLM) 
      indexing (build time):               │                  Model Gateway: provider adapters · RPM+TPM limiter per model ·
      checksum validation ─► PDF/DOCX parse│                  retries + backoff · timeouts · fallback chain · cost ledger
      ─► header/footnote strip ─► clause   │                  (reserve worst case → settle actual; per-request cap + total budget)
-     chunks ─► bge-small embeddings ─► LanceDB (vector + BM25 full-text + metadata)
+     chunks (+ title/date/section header) ─► bge-small embeddings ─► LanceDB (vector + BM25 full-text + metadata)
 ```
 
 | Component | What it does | Why |
 |---|---|---|
 | `config/documents.yaml` | Records each document's checksum, date, issuer, authority rank, in-force status, superseded-by, and clause-level amendments. | It encodes "the rule currently in force wins". There are only 16 documents, and supersession is a legal judgement, so it is hand-curated. |
 | Ingestion (`planner/ingest`) | Extracts page-exact text, strips repeated headers and footers, and drops footnotes holding repealed text (docs 13/14). Chunks are cut at clause boundaries and never cross a page. DOCX list numbering is rebuilt so citations read "Criterion 6". | Citations need a real page and a real quote. |
-| Retrieval (`planner/retrieval`) | Runs LanceDB vector search and BM25 per query, then: RRF fusion → penalty for superseded documents → cross-encoder rerank → amendment linking (an amended clause pulls in its amending document) → token-budget packing → evidence check. | BM25 catches exact regulatory terms; embeddings catch paraphrases. Reranking keeps the expensive LLM context small. |
+| Retrieval (`planner/retrieval`) | Runs LanceDB vector search and BM25 per query, then: RRF fusion → penalty for superseded documents → cross-encoder rerank (jina-reranker-v1-turbo) → amendment linking (an amended clause pulls in its amending document) → token-budget packing → evidence check. | BM25 catches exact regulatory terms; embeddings catch paraphrases. Reranking keeps the expensive LLM context small. |
 | `analyze` step | Turns the scenario into actors, sub-questions and search queries in the regulators' wording. | Better recall. |
 | `draft` step | Returns plan JSON that cites a `chunk_id` plus a verbatim quote. The code fills in document, page and section. | The model can't invent page numbers. |
 | `verify` + repair | A deterministic fuzzy check confirms each quote appears in the cited chunk; citations to superseded documents are dropped. An optional LLM judge checks that each quote supports its claim. If most claims fail, the answer is re-drafted once. Claims left without a citation become open questions. | Hallucination control. |
@@ -212,6 +212,21 @@ These stay per process:
 | Full eval, `ultra` on every step (`reports/eval_baseline_ultra`) | 0.921 | 0.00 | 0.0155 | 72 s / 198 s |
 | Full eval, `lightning / super / super` (`reports/eval_fast`) | 0.942 | 0.00 | 0.0046 | 33 s / 61 s |
 | Optimizer pick on a 10-scenario subset: `lightning / super / judge off` (`reports/optimize.csv`) | 0.894 | 0.00 | 0.0038 | |
+| Full eval, selected models, old retrieval (`reports/eval_retrieval_old`) | 0.939 | 0.005 | 0.0042 | 30 s / 74 s |
+| Full eval, selected models, **new retrieval** (`reports/eval_retrieval_new`) | **0.967** | 0.004 | **0.0040** | 37 s / 52 s |
+
+- **Retrieval benchmark** (`python scripts/retrieval_bench.py`, `reports/retrieval_bench/results.csv`): measures, with no draft LLM calls ($0), whether the context given to the draft step contains the labelled page (±1) for each of the 48 key points with expected citations. 9 local setups compared:
+
+  | Setup | Right page in context | Retrieval time |
+  |---|---|---|
+  | bge-small + MiniLM-L6 reranker (old) | 91.7% | 1.56 s |
+  | + contextual chunk headers | 93.8% | 1.36 s |
+  | jina-reranker-v1-turbo | 95.8% | 1.14 s |
+  | bge-reranker-v2-m3 (int8) | 97.9% | 21 s (too slow on CPU) |
+  | bge-base / arctic-embed-m embeddings | 87.5% / 75.0% | ~1.4 s |
+  | **headers + jina-turbo (adopted)** | **97.9%** | **1.24 s** |
+
+  Bigger embedding models were worse, so the reranker, not the embedding model, was the bottleneck. In the full eval above, the new retrieval raised key-point recall from 0.896 to 0.977 and accuracy from 0.926 to 0.960, at slightly lower cost. Two scenarios got worse on citation or category checks, but in both the expected page was in the context: the draft model cited another page. One run each, so treat ±1 scenario as noise.
 
 - **Optimizer run:** it tried 5 of 36 combinations, spent $0.074 of its $5 budget and took 4.5 minutes. It ran on 10 scenarios and 3 models because of the free tier's limit of 50 requests per account per day. Re-run it on all 22 scenarios with `python -m planner optimize`.
 - **Load test** (`python scripts/loadtest.py --n 25`) against the Docker service: 25 of 25 succeeded, p50 83 s, p95 94 s. Summed per-request costs equal the ledger increase exactly.

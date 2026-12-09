@@ -23,8 +23,11 @@ def load_dotenv(path=ROOT / ".env") -> None:
 
 
 def cmd_ingest(_):
-    from planner.retrieval.index import build_index
+    from planner.config import load_pipeline
+    from planner.retrieval.index import build_index, reranker
     print(json.dumps(build_index(), indent=2))
+    # download the reranker now too, so a Docker image built with ingest starts offline
+    reranker(load_pipeline()["retrieval"]["reranker_model"])
 
 
 def cmd_serve(a):

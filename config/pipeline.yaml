@@ -2,7 +2,8 @@
 
 retrieval:
   embedding_model: BAAI/bge-small-en-v1.5      # any fastembed text model; BAAI/bge-m3 for higher quality
-  reranker_model: Xenova/ms-marco-MiniLM-L-6-v2  # or BAAI/bge-reranker-base
+  reranker_model: jinaai/jina-reranker-v1-turbo-en  # chosen by scripts/retrieval_bench.py (reports/retrieval_bench/results.csv)
+  contextual_headers: true # embed/index each chunk with its document title, issuer, date and section
   per_query_k: 20          # candidates per query per retriever (vector, full-text)
   rerank_candidates: 16    # fused candidates sent to the cross-encoder (~0.06 s each on CPU)
   rerank_chars: 400        # characters of each passage the cross-encoder reads (a clause states its subject first)
