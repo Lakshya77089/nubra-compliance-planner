@@ -14,6 +14,16 @@ Metrics (all in [0, 1]):
   pipeline's own verifier), or if the eval judge says the quote does not support it.
 - citation_precision: valid citations / all citations.
 
+Diagnostics (do not change the scores above):
+- key_point_recall_keyword: keyword-only recall, always computed, so judge and keyword
+  scoring can be compared (judge_agreement) and calibrated against human labels.
+- context_recall: share of key points (with expected sources) whose expected page (+/-1)
+  was in the context given to the drafting model (RAGAS-style context recall, computed
+  exactly from our labels, no LLM).
+- each missed key point is classified: "retrieval" (its page never reached the model),
+  "drafting" (the page was in the context but the answer missed it) or "unlabelled".
+- citation_support: share of quote-valid citations the judge says support their claim.
+
 accuracy = 0.6 * key_point_recall + 0.2 * citation_recall + 0.2 * category_ok
 quality  = 0.8 * accuracy + 0.2 * (1 - hallucination_rate)
 """
@@ -47,6 +57,12 @@ class Score:
     error: str | None = None
     missed_key_points: list[str] = field(default_factory=list)
     unsupported: list[str] = field(default_factory=list)
+    key_point_recall_keyword: float = 0.0
+    judge_agreement: float | None = None     # share of key points where judge == keyword
+    context_recall: float | None = None      # None when the retrieved context is unknown
+    citation_support: float | None = None    # None without a judge
+    misses: dict[str, str] = field(default_factory=dict)   # key point id -> retrieval | drafting | unlabelled
+    kp_verdicts: list[dict] = field(default_factory=list)  # per key point: keyword / judge / in_context
 
     def finalize(self) -> "Score":
         self.accuracy = 0.6 * self.key_point_recall + 0.2 * self.citation_recall + 0.2 * self.category_ok
@@ -107,9 +123,17 @@ def claims_of(resp: dict) -> list[tuple[str, list[dict]]]:
     return out
 
 
+def _in(cits: list[dict], places: list[tuple[str | None, int | None]]) -> bool:
+    """Does any (doc, page) place match an expected citation (same document, page +/-1)?"""
+    return any(d == exp["document"] and (exp["page"] is None or p is None or abs(p - exp["page"]) <= 1)
+               for exp in cits for d, p in places)
+
+
 def score_answer(sc: dict, resp: dict, pages: PageStore,
                  judge_coverage: dict[str, bool] | None = None,
-                 judge_support: dict[int, bool] | None = None) -> Score:
+                 judge_support: dict[int, bool] | None = None,
+                 context: list[tuple[str, int | None]] | None = None) -> Score:
+    """context: (doc_id, page) of every chunk the drafting model saw, if known."""
     s = Score(id=sc["id"], category=sc["category"])
     text = answer_text(resp)
     cited = []  # (doc_id, page)
@@ -119,22 +143,35 @@ def score_answer(sc: dict, resp: dict, pages: PageStore,
 
     # key points
     kps = sc["key_points"]
-    hits = 0
+    hits = kw_hits = agree = judged = in_ctx = with_cits = 0
     for kp in kps:
-        covered = judge_coverage[kp["id"]] if judge_coverage and kp["id"] in judge_coverage else _groups_hit(kp["keywords"], text)
+        kw = _groups_hit(kp["keywords"], text)
+        judge = judge_coverage.get(kp["id"]) if judge_coverage else None
+        covered = judge if judge is not None else kw
         hits += covered
+        kw_hits += kw
+        if judge is not None:
+            judged += 1
+            agree += judge == kw
+        ctx = _in(kp["citations"], context) if (context is not None and kp["citations"]) else None
+        if ctx is not None:
+            with_cits += 1
+            in_ctx += ctx
+        s.kp_verdicts.append({"id": kp["id"], "keyword": kw, "judge": judge, "in_context": ctx})
         if not covered:
             s.missed_key_points.append(kp["id"])
+            s.misses[kp["id"]] = "unlabelled" if ctx is None else ("drafting" if ctx else "retrieval")
     s.key_point_recall = hits / len(kps) if kps else 1.0
+    s.key_point_recall_keyword = kw_hits / len(kps) if kps else 1.0
+    s.judge_agreement = agree / judged if judged else None
+    s.context_recall = in_ctx / with_cits if with_cits else None
 
     # citations
     with_src = [kp for kp in kps if kp["citations"]]
     if with_src:
         got = 0
         for kp in with_src:
-            ok = any(d == exp["document"] and (exp["page"] is None or p is None or abs(p - exp["page"]) <= 1)
-                     for exp in kp["citations"] for d, p in cited)
-            got += ok
+            got += _in(kp["citations"], cited)
         s.citation_recall = got / len(with_src)
 
     # category checks
@@ -154,6 +191,7 @@ def score_answer(sc: dict, resp: dict, pages: PageStore,
     total_c = valid_c = 0
     unsupported = 0
     idx = 0
+    judged_valid = supported = 0
     for claim, cits in claims:
         ok_any = False
         for c in cits:
@@ -161,8 +199,11 @@ def score_answer(sc: dict, resp: dict, pages: PageStore,
             doc = pages.doc_id(c.get("document", ""))
             page_text = pages.text(doc, c.get("page"), c.get("section")) if doc else ""
             valid = bool(page_text) and quote_score(c.get("quote", ""), page_text) >= QUOTE_OK
-            if valid and judge_support is not None and judge_support.get(idx) is False:
-                valid = False
+            if valid and judge_support is not None and idx in judge_support:
+                judged_valid += 1
+                supported += bool(judge_support[idx])
+                if judge_support[idx] is False:
+                    valid = False
             idx += 1
             valid_c += valid
             ok_any = ok_any or valid
@@ -173,6 +214,7 @@ def score_answer(sc: dict, resp: dict, pages: PageStore,
     s.unsupported_claims = unsupported
     s.hallucination_rate = unsupported / len(claims) if claims else 0.0
     s.citation_precision = valid_c / total_c if total_c else 1.0
+    s.citation_support = supported / judged_valid if judged_valid else None
     return s.finalize()
 
 

@@ -86,6 +86,8 @@ def main(argv=None):
     s.add_argument("--limit", type=int, default=None)
     s.add_argument("--out", default="reports/eval")
     s.add_argument("--concurrency", type=int, default=4)
+    s.add_argument("--repeats", type=int, default=1, help="run every scenario N times; report means with 95%% intervals")
+    s.add_argument("--no-judge", action="store_true", help="keyword scoring only, even if a judge model is configured")
     s.set_defaults(fn=cmd_eval)
     s = sub.add_parser("optimize", help="search model combinations; write selected.yaml + optimize.csv")
     s.add_argument("--eval", default="eval/scenarios.jsonl")
