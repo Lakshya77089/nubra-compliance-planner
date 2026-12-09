@@ -191,7 +191,7 @@ The index, the embedding model and the reranker are baked into the image at buil
 
 ### 2.7 Measured results
 
-**Final (judge-graded, 22 scenarios × 3 runs, 95% intervals, `reports/eval_final`):** quality **0.885 [0.830, 0.935]**, accuracy 0.865 [0.798, 0.927], key-point recall 0.807 [0.694, 0.908], citation recall 0.903, hallucination 0.035 [0.017, 0.054], context recall 0.950, $0.0038/answer, p50 27 s. Misses: 27 drafting vs 2 retrieval. The rows below are earlier keyword-scored single runs, kept for history; they are not directly comparable.
+**Final (judge-graded, 22 scenarios × 3 runs, 95% intervals, `reports/eval_final`):** quality **0.885 [0.830, 0.935]**, accuracy 0.865 [0.798, 0.927], key-point recall 0.807 [0.694, 0.908], citation recall 0.903, hallucination 0.035 [0.017, 0.054], context recall 0.950, $0.0038/answer, p50 27 s. Misses: 27 drafting vs 2 retrieval. A draft-prompt change aimed at those misses (12-step cap + coverage rule) measured as noise on quality and +16% cost, so it was rejected (`reports/eval_draft_coverage`). The rows below are earlier keyword-scored single runs, kept for history; they are not directly comparable.
 
 All runs use OpenRouter free models with reference prices (see `config/models.yaml`); reports are in `reports/`.
 

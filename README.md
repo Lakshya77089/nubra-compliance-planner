@@ -226,6 +226,7 @@ These stay per process:
 
 - Per-run quality 0.878 / 0.896 / 0.882: stable once graded by the judge.
 - **27 drafting misses vs 2 retrieval misses:** the right page reaches the model 95% of the time; remaining errors are in the draft step.
+- **Tried and rejected:** raising the draft's plan cap from 8 to 12 steps plus a "cover every question" rule (`reports/eval_draft_coverage`, paired vs `reports/eval_final` with `scripts/compare_evals.py`): quality −0.007 [−0.054, +0.031] = noise, cost +16% = worse. Half the plans hit the 8-step cap, but the extra room produced longer answers, not better coverage.
 - The judge is stricter than keyword scoring (key-point recall 0.81 vs 0.90; they agree on 87% of key points), and it catches quotes that exist but don't support their claim (hallucination 3.5% vs ~0% before). **Numbers below were keyword-scored single runs and are not directly comparable.**
 
 | | Quality | Hallucination | $/answer | p50 / p95 |
