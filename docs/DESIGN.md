@@ -57,16 +57,18 @@ flowchart LR
 flowchart TB
     subgraph Offline["Offline (build time / CLI)"]
         REG[Document registry<br/>documents.yaml] --> ING[Ingest: parse, clean, chunk]
-        ING --> EMB[Embed bge-small]
+        ING --> HDR[Contextual header:<br/>title, issuer, date, section]
+        HDR --> EMB[Embed bge-small]
         EMB --> IDX[(LanceDB: vectors + BM25<br/>chunks.jsonl, pages.jsonl)]
         EV[Eval harness] --> OPT[Optimizer]
         OPT --> SEL[selected.yaml + optimize.csv]
+        IDX --> RB[Retrieval benchmark]
     end
 
     subgraph Online["Online (per request)"]
         API[FastAPI API layer<br/>auth, inbound limit, errors, SSE] --> PL[Planner pipeline]
         PL --> AN[1 Analyze LLM]
-        PL --> RET[2 Retriever: hybrid, in-force,<br/>amendments, rerank, evidence]
+        PL --> RET[2 Retriever: hybrid, in-force,<br/>rerank jina-turbo, amendments, evidence]
         PL --> DR[3 Draft LLM]
         PL --> VER[4 Verifier: quote match,<br/>superseded check, optional judge]
         PL --> REP[5 Repair: one re-draft]
@@ -87,7 +89,9 @@ flowchart TB
 |---|---|---|
 | **Document registry** (`config/documents.yaml`) | Records each document's SHA-256, date, issuer, status (in force or superseded), `superseded_by`, and which clauses another document amends | "Rule in force wins" can't be inferred reliably from text, so it is curated once and used everywhere. The checksum stops the service answering from a changed or unknown file. |
 | **Ingest** (`planner/ingest/`) | PDF/DOCX parsing, header/footer/footnote stripping, clause-aware chunking that never crosses a page | Citations need an exact page. Chunks cut at clause boundaries keep one rule per chunk, so a quote and its rule stay together. |
-| **Embeddings + LanceDB** | Local embeddings (no API cost) stored in an embedded vector + full-text index | Hybrid search: vectors catch paraphrases ("bot" vs "algo"), BM25 catches exact regulatory terms ("Regulation 2(1)(ia)"). Embedded means no extra server to run. |
+| **Embeddings + LanceDB** | Local embeddings (no API cost) of each chunk *with a contextual header* (document title, issuer, date, section), stored in an embedded vector + full-text index | Hybrid search: vectors catch paraphrases ("hidden logic" vs "black box"), BM25 catches exact regulatory terms ("Regulation 2(1)(ia)"). The header lets a clause that never names its subject ("the broker shall…") be found by queries about its circular. Embedded means no extra server to run. |
+| **Cross-encoder reranker** (`jina-reranker-v1-turbo-en`, local) | Re-scores the fused candidates against the scenario | Vector and BM25 scores are rough; a cross-encoder reads query and passage together and picks the 14 passages the draft actually needs. It was the measured bottleneck: swapping it moved page recall more than any embedding model. |
+| **Retrieval benchmark** (`scripts/retrieval_bench.py`) | Checks whether the labelled page of each key point reaches the draft context, with no draft LLM calls | Lets retrieval changes be judged by numbers at $0 and in about a minute, instead of by full evals. |
 | **API layer** (`planner/api/`) | `POST /v1/plan`, SSE stream, optional API-key auth, inbound rate limit, in-flight cap, JSON error envelope, request IDs | The spec's contract (§4.4). It also protects the service: overload returns a clean 503 instead of a crash. |
 | **Analyze step** (LLM) | Turns the scenario into sub-questions and search queries | Scenarios are vague and mix several issues; one query would miss most of the relevant rules. |
 | **Retriever** | Hybrid search per query → RRF fusion → superseded-document penalty → amendment linking → cross-encoder rerank → evidence check → token-budget packing | Gets the *right* clauses in force into a small context: cheaper calls, fewer hallucinations. The evidence check marks questions the documents don't cover, so they become open questions instead of guesses. |
@@ -149,6 +153,8 @@ sequenceDiagram
 | Evaluate | `python -m planner eval --eval eval/scenarios.jsonl` | `reports/<run>/summary.json`, `report.md`, `results.jsonl` |
 | Optimize | `python -m planner optimize --eval ... --min-quality 0.8 --budget-usd 5` | `config/selected.yaml`, `reports/optimize.csv` |
 | Load test | `python scripts/loadtest.py --n 25` | `reports/loadtest*.json` |
+| Retrieval benchmark | `python scripts/retrieval_bench.py [--only a,b]` | `reports/retrieval_bench/results.csv`, `missed.json` |
+| Multi-process limit proof | `python scripts/limiter_proof.py` (needs a Redis) | JSON summary: max admits per window, spend vs budget |
 
 ### 2.5 Deployment
 
@@ -163,7 +169,7 @@ flowchart LR
     end
 ```
 
-The index and embedding models are baked into the image at build time, so a container starts without network access to model hubs.
+The index, the embedding model and the reranker are baked into the image at build time (`ingest` downloads both models), so a container starts without network access to model hubs.
 
 ### 2.6 Key design decisions
 
@@ -177,6 +183,40 @@ The index and embedding models are baked into the image at build time, so a cont
 | Price as the "strength" order in the search | Benchmark every model first | Works for any new models.yaml with no code change; real quality is then measured on the eval set. |
 | Sliding window limiter | Token bucket | A full bucket admits 2× the limit in its first minute. |
 | Redis optional | Redis always | Default stays one command with no extra service; scale-out is opt-in. |
+| Contextual headers + small local reranker (jina-turbo) | Bigger local embeddings (bge-base, arctic-embed-m), a 2 GB reranker (bge-reranker-v2-m3), hosted NVIDIA/Google embeddings, sentence-transformers | Measured on the retrieval benchmark: bigger embeddings were *worse* (75–88% vs 92%); the 2 GB reranker matched quality but took 21 s on CPU; headers + jina-turbo reached 97.9% at 1.24 s. Hosted models would need a reviewer key at build time and add per-request calls, cost and a failure point; sentence-transformers runs the same Hugging Face models on PyTorch (bigger image, slower on CPU). |
+| fastembed (ONNX) runtime | sentence-transformers (PyTorch) | Same models, smaller image, faster on CPU; we don't fine-tune (48 labelled key points are far too few). |
+
+### 2.7 Measured results
+
+All runs use OpenRouter free models with reference prices (see `config/models.yaml`); reports are in `reports/`.
+
+| What | Result |
+|---|---|
+| Full eval, strongest model on every step | quality 0.921, $0.0155/answer, p50 72 s, p95 198 s |
+| Optimizer pick (10-scenario subset) | quality 0.894, **$0.0038/answer (−75%)**; 5 of 36 combinations tried, $0.074 spent |
+| Full eval, selected models, old retrieval | quality 0.939, accuracy 0.926, key-point recall 0.896, hallucination 0.005, $0.0042, p95 74 s |
+| Full eval, selected models, **new retrieval** | quality **0.967**, accuracy 0.960, key-point recall **0.977**, hallucination 0.004, $0.0040, p95 52 s |
+| Retrieval benchmark (right page in context) | 91.7% → **97.9%** (47 of 48 key points), 1.56 s → 1.24 s |
+| Load test, 25 parallel, 1 process | 25/25 OK, p50 83 s, p95 94 s; summed costs = ledger increase ($0.095577) |
+| Load test, 25 parallel, 3 replicas + Redis | 25/25 OK, p50 90 s, p95 145 s; costs exact ($0.098547); busiest models peaked at exactly their 16 RPM limit |
+| Invented quotes caught by the verifier | 31 across two eval runs |
+
+### 2.8 Capacity and scaling limits
+
+- **The bottleneck is the provider's rate limit, not the server.** An answer needs one analyze call and one draft call; at 16 requests/min per model that is about **16 answers/min** sustained. More replicas don't raise it; more keys or higher provider limits do.
+- **Bursts:** a call queues up to 120 s for its model before falling back, so bursts of roughly 30–40 still succeed (an estimate from the limits, not measured); beyond that, clean 429/504 errors.
+- **Free-tier day:** 11 keys × 50 requests ≈ 275 answers/day.
+- **Server side:** `MAX_INFLIGHT = 64` per process (503 beyond). Retrieval CPU is ~1.2 s per request in a thread pool; with paid, high-RPM models this becomes the limit, which is what Redis-backed replicas are for.
+
+### 2.9 Known limitations
+
+- Word documents (06, 07) have no pages: citations carry `page: null` and a `section`.
+- The optimizer ran on a 10-scenario subset and 3 models because of free-tier daily limits.
+- The eval set has 22 scenarios (48 key points with expected citations), labelled by one person; one run per configuration, so ±1 scenario is noise.
+- Key-point scoring is keyword-based unless an eval judge model is configured.
+- The optional LLM judge was over-strict (turned correct steps into open questions), so the selected setup runs without it.
+- With Redis enabled, the budget ledger fails closed if Redis is down (`/healthz` returns 503).
+- Tables (205 on 154 of 596 PDF pages) are parsed as flat text, so row/column pairing is lost. Planned: PyMuPDF `find_tables()` → markdown rows, measured with the retrieval benchmark and eval before adopting, with per-page fallback (Docling optional → find_tables → flat text). See the note at the top of `planner/ingest/pdf.py`.
 
 ---
 
@@ -200,6 +240,9 @@ planner/
   __main__.py          CLI: ingest | serve | plan | eval | optimize
 client/nubra_client/   models.py, errors.py, client.py
 config/                models.yaml, pipeline.yaml, documents.yaml, selected.yaml
+scripts/               loadtest.py, limiter_proof.py, retrieval_bench.py
+eval/                  scenarios.jsonl (22), scenarios_subset.jsonl (10)
+deploy/                nginx.conf, prometheus.yml, grafana/
 ```
 
 ### 3.2 Ingest
@@ -210,7 +253,7 @@ config/                models.yaml, pipeline.yaml, documents.yaml, selected.yaml
 | PDF parse (PyMuPDF) | Per page: lines repeated at the page edges across pages are treated as header/footer and removed. For docs 13 and 14, small-font text in the lower part of the page (footnotes) is removed. Doc 16 is a garbled tracked-changes export, so only pages 4–55 are used. |
 | DOCX parse | python-docx; list numbering (`numPr`) is rebuilt so clause numbers like "6.2" survive. Word has no pages, so citations carry `page: null` plus a `section` ("Criterion 6", "Clause 4"). |
 | Chunk | Split at clause starts (regexes for "2.4.1", "(a)", "Regulation 25", etc.), merge pieces under 450 characters, split over 1,600. Never crosses a page. Result: **1,102 chunks**. |
-| Chunk record | `chunk_id, doc_id, file, page, section, text, date, status, authority_rank` |
+| Chunk record | `chunk_id, doc_id, document (file name), page, clause, section, text, date, issuer, status, authority_rank` |
 | Index | Each chunk is indexed with a contextual header (document title, issuer, date, section) + its text: `bge-small-en-v1.5` embeddings (fastembed, ONNX on CPU) and a BM25 full-text index in LanceDB. The model still sees and is checked against the plain text. `index_info.json` records the corpus hash. |
 
 ### 3.3 Retrieval algorithm (`Retriever.retrieve_sync`)
@@ -366,9 +409,9 @@ Errors are always `{"error": {"type", "message"}}`:
 |---|---|
 | `config/models.yaml` | `id, api (openai/anthropic), base_url, api_key_env, model, price_per_million_tokens{input,output}, limits{requests_per_minute,tokens_per_minute}`; optional `timeout_s, json_mode, max_output_tokens, extra_body, send_temperature` |
 | `config/selected.yaml` | Per step: `model` + `fallbacks`, written by the optimizer. Unknown model IDs are ignored, falling back to the cheapest configured chain. |
-| `config/pipeline.yaml` | Retrieval, step token limits, verification threshold, gateway retry and wait settings |
+| `config/pipeline.yaml` | Retrieval (`embedding_model`, `reranker_model`, `contextual_headers`, `per_query_k`, `rerank_candidates`, `rerank_chars`, `final_k`, `context_token_budget`, `superseded_penalty`, `min_evidence_cosine`), step token limits, verification threshold, eval judge, gateway retry and wait settings. Changing the embedding model or headers needs `python -m planner ingest`. |
 | `config/documents.yaml` | Document registry |
-| `.env` | Keys, `PER_REQUEST_CAP_USD`, `TOTAL_BUDGET_USD`, `SERVICE_API_KEYS`, `MAX_INFLIGHT`, `REDIS_URL`, `WORKERS` |
+| `.env` | Keys, `PER_REQUEST_CAP_USD`, `TOTAL_BUDGET_USD`, `SERVICE_API_KEYS`, `MAX_INFLIGHT`, `INBOUND_RPM_PER_KEY`, `REDIS_URL`, `REDIS_PREFIX`, `WORKERS`, `ANSWER_CACHE_SIZE`, `ANSWER_CACHE_TTL_S`; overrides `MODELS_CONFIG`, `SELECTED_CONFIG`, `PIPELINE_CONFIG`, `LANCEDB_DIR`, `EVAL_JUDGE_MODEL` |
 
 ### 3.15 Redis key layout (when `REDIS_URL` is set; prefix `planner:`)
 
@@ -396,5 +439,6 @@ Errors are always `{"error": {"type", "message"}}`:
 | `tests/test_scale_llm.py`, `test_scale_api.py` | Redis limiter, ledger, key bench and caches shared across "replicas" (fakeredis) |
 | `client/tests/` | Client typing, retries, exceptions |
 | `scripts/loadtest.py`, `scripts/limiter_proof.py` | Real parallel load; multi-process limits against real Redis |
+| `scripts/retrieval_bench.py` | Retrieval quality and latency per setup, no draft LLM calls |
 
-All tests run offline with the `fake` adapter; CI runs them on every push.
+60 server tests + 8 client tests. All run offline with the `fake` adapter (and fakeredis); CI runs them on every push.

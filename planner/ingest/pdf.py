@@ -2,6 +2,33 @@
 
 Page numbers are kept exactly as the PDF's 1-based page index, because citations must
 point to a page a reader can open.
+
+FUTURE: table-aware parsing (not implemented yet)
+-------------------------------------------------
+Measured: 205 tables on 154 of the 596 PDF pages (26%; mostly docs 10, 11, 15, 16, plus
+the NNF ID table in 05 and the penalty table in 12). Today PyMuPDF flattens them into
+run-on text, so rows and columns lose their pairing.
+
+Plan:
+  1. Keep PyMuPDF (PDF) and python-docx (DOCX). On pages where `page.find_tables()` finds
+     tables, write each table as markdown rows (| IBT | N | 111111111111 |) and keep the
+     rest of the page text as today. Same library, so the Docker image doesn't grow; it
+     runs at build time only (~90 s for the corpus).
+  2. Measure before adopting, as for retrieval:
+     - scripts/retrieval_bench.py: the right page must still reach the draft context ($0);
+     - the eval: table-dependent scenarios (NNF IDs in s05, the doc 12 penalty table);
+     - citation drop rate must not rise (quotes are checked against chunk text, so the
+       table format changes what the model can quote).
+  3. Only if tables still fail: Docling on the table pages, as an optional extra
+     (pip extra / build arg) so the default image stays light.
+
+Fallbacks, per page, so one bad page never breaks ingestion:
+  Docling (optional, if installed and enabled)
+    -> on error or timeout: PyMuPDF find_tables() -> markdown rows
+    -> on error, or a table with < 2 rows / < 2 columns, or cells that cover < 50% of
+       the table's own text (a bad detection): the current flat page text (this file)
+  Log which method produced each page (count per method in index_info.json), so a
+  silent fallback is visible. Page numbers stay the PDF index on every path.
 """
 from __future__ import annotations
 
