@@ -61,3 +61,60 @@ models:
     price_per_million_tokens: {input: 0.02, output: 0.06}
     limits: {requests_per_minute: 16, tokens_per_minute: 200000}
     timeout_s: 60
+
+  # ---- Other providers. A model whose api_key_env is unset is skipped (optimize and
+  # fallback chains), so these entries are harmless without the key. They also give the
+  # fallback chains a second and third provider: an OpenRouter outage no longer takes out
+  # every model of a step.
+
+  # Google AI Studio (free tier, no card). Prices are Google's paid list prices.
+  # Thinking can't be switched off on Gemini 3.x; "low" is the lowest effort for these models.
+  # Free limits are not published by Google (set per project in AI Studio); values below
+  # are conservative. Measured 2026-12-09: JSON mode works, ~1.6 s for a short prompt.
+  - id: gemini-flash-lite
+    api: openai
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+    api_key_env: GEMINI_API_KEY
+    model: gemini-3.5-flash-lite
+    price_per_million_tokens: {input: 0.30, output: 2.50}
+    limits: {requests_per_minute: 10, tokens_per_minute: 200000}
+    timeout_s: 90
+    json_mode: true
+    extra_body: {reasoning_effort: low}
+
+  # Gemma 4 on AI Studio: open-weights model with a large free daily allowance. It always
+  # thinks and writes <thought>...</thought> before the JSON; the gateway strips it.
+  # Hidden thinking tokens are not reported in usage, so its cost is an underestimate.
+  # Reference price assumed (comparable hosted 30B open models), not a Google quote.
+  - id: gemma-4-31b
+    api: openai
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+    api_key_env: GEMINI_API_KEY
+    model: gemma-4-31b-it
+    price_per_million_tokens: {input: 0.10, output: 0.30}
+    limits: {requests_per_minute: 20, tokens_per_minute: 200000}
+    timeout_s: 180
+    json_mode: true
+    reasoning_tokens: 3000   # its visible thinking used most of analyze's 700 tokens and cut off the JSON
+
+  # Groq (free plan): fast, strict JSON. Only 8K tokens/minute on the free plan, which is less
+  # than one draft prompt (~9k tokens), so in practice it can serve the analyze step only;
+  # the optimizer finds that out by itself. gpt-oss can't turn reasoning off; "low" keeps it short.
+  - id: groq-gpt-oss-20b
+    api: openai
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    model: openai/gpt-oss-20b
+    price_per_million_tokens: {input: 0.17, output: 0.36}
+    limits: {requests_per_minute: 30, tokens_per_minute: 8000}
+    timeout_s: 60
+    json_mode: true
+    reasoning_tokens: 500
+    extra_body: {reasoning_effort: low}
+
+  # Not enabled:
+  # - gemini-3.8-flash (GEMINI_API_KEY): stronger, but on the free tier it took 86 s for a
+  #   short prompt and then timed out at 120 s; ~20 requests/day. Usable only with a paid key:
+  #   {model: gemini-3.8-flash, price: {input: 0.75, output: 3.75}, extra_body: {reasoning_effort: low}}
+  # - NVIDIA NIM (https://integrate.api.nvidia.com/v1, NVIDIA_API_KEY): ~40 RPM free, for
+  #   evaluation use only under its terms. Check the exact model ID on build.nvidia.com before adding.

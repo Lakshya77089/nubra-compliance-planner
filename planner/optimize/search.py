@@ -244,7 +244,15 @@ def main(args) -> None:
     optional = {s for s, c in cfg.items() if c.get("optional")}
     scenarios = load_scenarios(args.eval)
     ledger = Ledger(args.budget_usd, "optimizer budget")
-    search = Search(planner, planner.models, steps, optional, scenarios, args.min_quality, ledger, args.concurrency)
+    # Models whose key variable is unset can't be evaluated; leave them out of the search
+    # instead of scoring them as failures.
+    usable = {k: m for k, m in planner.models.items() if m.has_key()}
+    for k, m in planner.models.items():
+        if k not in usable:
+            print(f"skipping model {k}: {m.api_key_env} is not set")
+    if not usable:
+        raise SystemExit("no model has its API key set; see .env.example")
+    search = Search(planner, usable, steps, optional, scenarios, args.min_quality, ledger, args.concurrency)
     screen_n = min(6, len(scenarios))
     mid_n = min(12, len(scenarios))
     combo, info = asyncio.run(search.run(screen_n, mid_n))

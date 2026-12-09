@@ -46,12 +46,20 @@ class ModelConfig(BaseModel):
     timeout_s: float = 60.0
     json_mode: bool = False          # send response_format=json_object (OpenAI-compatible only)
     max_output_tokens: int | None = None  # provider ceiling, if lower than the step's request
+    reasoning_tokens: int = 0        # extra output tokens per call for models that think before answering
     extra_body: dict = Field(default_factory=dict)  # merged into the request body (provider-specific knobs)
     send_temperature: bool = True    # some newer models reject sampling parameters
     fake: FakeBehaviour | None = None
 
     def api_key(self) -> str:
         return os.environ.get(self.api_key_env, "") if self.api_key_env else ""
+
+    def has_key(self) -> bool:
+        """False when the model names a key variable that is unset or empty. A model with no
+        api_key_env (a local server such as Ollama) or the fake adapter needs no key."""
+        if self.api == "fake" or not self.api_key_env:
+            return True
+        return any(k.strip() for k in self.api_key().split(","))
 
     def cost(self, input_tokens: int, output_tokens: int) -> float:
         p = self.price_per_million_tokens

@@ -64,8 +64,9 @@ class StepResult:
 
 
 def extract_json(text: str) -> Any:
-    """Tolerant JSON extraction: strips code fences / prose around the outermost object."""
-    t = text.strip()
+    """Tolerant JSON extraction: strips reasoning blocks that some models put in the answer
+    (<think>, <thought>, <thinking>), code fences, and prose around the outermost object."""
+    t = re.sub(r"<(think|thought|thinking)>.*?</\1>", "", text, flags=re.S | re.I).strip()
     t = re.sub(r"^```(?:json)?\s*|\s*```$", "", t, flags=re.S)
     try:
         return json.loads(t)
@@ -105,6 +106,11 @@ class Gateway:
         errors: list[Exception] = []
         for model_id in chain:
             m = self.models[model_id]
+            if not m.has_key():
+                # Skip without calling: a keyless request would only come back 401.
+                errors.append(ProviderError("client", f"{model_id}: {m.api_key_env} is not set",
+                                            retryable=False))
+                continue
             try:
                 return await self._run_one(step, m, system, user, max_tokens, usage, want_json, validate)
             except BudgetExceeded as e:
@@ -118,6 +124,9 @@ class Gateway:
 
     async def _run_one(self, step: str, m: ModelConfig, system: str, user: str, max_tokens: int,
                        usage: RequestUsage, want_json: bool, validate: Validator | None) -> StepResult:
+        # Thinking models spend output tokens before the answer; give them headroom so the
+        # JSON isn't cut off. Reserved like any output, so the cost caps stay exact.
+        max_tokens += m.reasoning_tokens
         if m.max_output_tokens:
             max_tokens = min(max_tokens, m.max_output_tokens)
         s = self.settings

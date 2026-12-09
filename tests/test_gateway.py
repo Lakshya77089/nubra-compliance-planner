@@ -34,6 +34,49 @@ def test_extract_json_tolerates_fences_and_prose():
         extract_json("no json here")
 
 
+def test_extract_json_strips_reasoning_blocks():
+    # Gemma 4 and similar models write their thinking into the answer; braces inside it
+    # must not be mistaken for the JSON object.
+    text = '<thought>Plan: output {"x": 0} shaped data.</thought>\n{"a": 1}'
+    assert extract_json(text) == {"a": 1}
+    assert extract_json('<think>\nhmm {draft}\n</think>```json\n{"b": 2}\n```') == {"b": 2}
+
+
+def test_has_key(monkeypatch):
+    m = ModelConfig(id="x", api="openai", model="x", api_key_env="X_TEST_KEY")
+    monkeypatch.delenv("X_TEST_KEY", raising=False)
+    assert not m.has_key()
+    monkeypatch.setenv("X_TEST_KEY", " , ")
+    assert not m.has_key()
+    monkeypatch.setenv("X_TEST_KEY", "k1,k2")
+    assert m.has_key()
+    assert ModelConfig(id="local", api="openai", model="llama").has_key()  # no key needed
+
+
+async def test_reasoning_tokens_are_reserved_against_the_cap():
+    # 100 output tokens at $2/M = $0.0002 (+ tiny input). 5,000 extra thinking tokens push
+    # the worst case to ~$0.0102, so a $0.005 cap must refuse the call before spending.
+    plain = fake("plain")
+    thinker = fake("thinker").model_copy(update={"reasoning_tokens": 5000})
+    gw = Gateway({"plain": plain, "thinker": thinker}, FAST)
+    assert (await gw.run("draft", ["plain"], "s", "u", 100, usage(0.005))).model == "plain"
+    with pytest.raises(BudgetExceeded):
+        await gw.run("draft", ["thinker"], "s", "u", 100, usage(0.005))
+
+
+async def test_model_without_key_is_skipped_without_a_call(monkeypatch):
+    monkeypatch.delenv("X_TEST_KEY", raising=False)
+    nokey = ModelConfig(id="nokey", api="openai", model="m", base_url="http://127.0.0.1:9",
+                        api_key_env="X_TEST_KEY")
+    gw = Gateway({"nokey": nokey, "b": fake("b")}, FAST)
+    u = usage(None)
+    r = await gw.run("draft", ["nokey", "b"], "s", "u", 50, u)
+    assert r.model == "b"
+    assert all(c.model == "b" for c in u.calls)  # no attempt was made on the keyless model
+    with pytest.raises(UpstreamError, match="X_TEST_KEY is not set"):
+        await gw.run("draft", ["nokey"], "s", "u", 50, usage(None))
+
+
 async def test_success_records_usage_and_cost():
     gw = Gateway({"a": fake("a")}, FAST)
     u = usage(None)
