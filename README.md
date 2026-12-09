@@ -226,6 +226,8 @@ These stay per process:
   | bge-base / arctic-embed-m embeddings | 87.5% / 75.0% | ~1.4 s |
   | **headers + jina-turbo (adopted)** | **97.9%** | **1.24 s** |
 
+  Table-aware parsing (`ingest.tables` in `config/pipeline.yaml`, PyMuPDF `find_tables()` → markdown rows, per-page fallback to flat text) is built but off by default: page recall unchanged (97.9%), verifier drops 3.1% → 1.6%, but one full eval scored lower (0.967 → 0.933, `reports/eval_tables`), so it waits for repeated runs.
+
   Bigger embedding models were worse, so the reranker, not the embedding model, was the bottleneck. In the full eval above, the new retrieval raised key-point recall from 0.896 to 0.977 and accuracy from 0.926 to 0.960, at slightly lower cost. Two scenarios got worse on citation or category checks, but in both the expected page was in the context: the draft model cited another page. One run each, so treat ±1 scenario as noise.
 
 - **Optimizer run:** it tried 5 of 36 combinations, spent $0.074 of its $5 budget and took 4.5 minutes. It ran on 10 scenarios and 3 models because of the free tier's limit of 50 requests per account per day. Re-run it on all 22 scenarios with `python -m planner optimize`.

@@ -216,7 +216,7 @@ All runs use OpenRouter free models with reference prices (see `config/models.ya
 - Key-point scoring is keyword-based unless an eval judge model is configured.
 - The optional LLM judge was over-strict (turned correct steps into open questions), so the selected setup runs without it.
 - With Redis enabled, the budget ledger fails closed if Redis is down (`/healthz` returns 503).
-- Tables (205 on 154 of 596 PDF pages) are parsed as flat text, so row/column pairing is lost. Planned: PyMuPDF `find_tables()` → markdown rows, measured with the retrieval benchmark and eval before adopting, with per-page fallback (Docling optional → find_tables → flat text). See the note at the top of `planner/ingest/pdf.py`.
+- Tables (205 on 154 of 596 PDF pages) are parsed as flat text by default. Table-aware parsing is built (`ingest.tables: true`: PyMuPDF `find_tables()` → markdown rows, per-page fallback to flat text) but **off**: on the benchmark, page recall was unchanged (97.9%) and verifier drops halved (3.1% → 1.6%), but one eval run scored lower (quality 0.967 → 0.933, in scenarios that don't use tables, likely run-to-run variance). Turn it on after repeated runs confirm no regression. Docling stays an optional future step.
 
 ---
 
