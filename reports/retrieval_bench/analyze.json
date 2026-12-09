@@ -1,0 +1,401 @@
+{
+ "s01": {
+  "sub_questions": [
+   "Does SEBI/NSE require the broker to be an approved algo provider or empanelled member to offer API access to retail clients?",
+   "What are the KYC, net worth, and infrastructure requirements (e.g., static IP, hardware) for retail clients to access the broker's API?",
+   "Must the broker implement specific risk management checks (order per second limits, price bands) at the API gateway level?",
+   "Is the broker required to register as an algorithmic trading service provider with SEBI or stock exchange?",
+   "What are the compliance requirements for the broker regarding audit trails, logging, and monitoring of client algo orders?",
+   "Does the broker need to provide a disclaimer or suitability certification for clients running their own strategies?",
+   "Are there restrictions on the type of strategies (e.g., high-frequency, arbitrage) that retail clients can run via the API?",
+   "Must the broker segregate the client's API credentials and ensure they are not shared or used for third-party services?"
+  ],
+  "search_queries": [
+   "SEBI algorithmic trading API retail client registration requirements",
+   "NSE API access criteria static IP whitelisting net worth criteria",
+   "stock broker algo provider empanelment exchange SEBI registration",
+   "API risk management order per second price band compliance broker",
+   "algo trading client suitability disclaimer SEBI circular",
+   "API credential segregation third party usage compliance broker"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s02": {
+  "sub_questions": [
+   "Does SEBI require the research analyst to register as an algo provider to offer auto-trading?",
+   "What are the API connectivity and infrastructure requirements (static IP, API key whitelisting) for algo providers connected to multiple brokers?",
+   "Can a research analyst sell a 'black box' strategy where the logic is hidden from subscribers, and what disclosure requirements apply?",
+   "What are the order-to-order frequency limits or 'orders per second' thresholds that apply to algo trading on broker platforms?",
+   "Does the analyst need separate empanelment or registration with each stock exchange (NSE/BSE) or with SEBI as an algo provider?",
+   "What are the compliance requirements for order routing and smart order routing across multiple brokers?",
+   "Are there restrictions on the number of brokers or the type of accounts (retail vs institutional) through which the strategy can be deployed?",
+   "What are the record-keeping and audit requirements for algo providers regarding trade execution and strategy performance?"
+  ],
+  "search_queries": [
+   "SEBI research analyst registration algo trading black box disclosure",
+   "SEBI algo provider empanelment requirements static IP API key",
+   "orders per second threshold algo trading broker registration SEBI",
+   "algo provider exchange empanelment multiple brokers compliance",
+   "SEBI algorithmic trading rules research analyst auto order placement"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s03": {
+  "sub_questions": [
+   "Does SEBI require algorithmic trading providers to be registered or empanelled?",
+   "What are the API key and IP whitelisting norms for brokers to prevent unauthorized access?",
+   "Can a broker allow a single API key for multiple end-users, and what KYC/AML implications does this have?",
+   "What are the research analyst or advisory restrictions if the fintech provides market recommendations?",
+   "Is there a threshold for order frequency or order size that triggers mandatory registration as an algo provider?",
+   "What are the consequences of placing orders without proper client registration and API key issuance?"
+  ],
+  "search_queries": [
+   "SEBI algorithmic trading registration requirements",
+   "broker API key whitelisting norms multiple users",
+   "unregistered entity placing orders via broker API",
+   "algo provider empanelment SEBI norms",
+   "research analyst registration providing recommendations"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s05": {
+  "sub_questions": [
+   "Does SEBI/NSE permit algo execution within a broker's own app front-end without a separate API connection?",
+   "What are the specific SEBI circulars or NSE rules regarding 'embedded algo trading' or 'trading app algos'?",
+   "Are there restrictions on order types, frequency, or risk management when algos run inside the broker's app?",
+   "Does the broker need to empanel or register as an algo provider under SEBI regulations?",
+   "What client consent, KYC, and risk disclosure requirements apply to algos running inside the broker's platform?",
+   "Are there limits on the number of algos or orders per second allowed for retail clients via this route?",
+   "What audit trail and monitoring obligations does the broker have for algos running internally versus via external API?"
+  ],
+  "search_queries": [
+   "SEBI algorithmic trading retail app embedded algo permission",
+   "NSE rules algo trading through broker trading app front end",
+   "SEBI algo provider empanelment requirements broker",
+   "orders per second threshold retail algo trading broker app"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s06": {
+  "sub_questions": [
+   "What specific SEBI registration is required for an algo provider offering execution algorithms to retail clients?",
+   "Does disclosing the full algorithm logic exempt the vendor from 'black box' restrictions or require specific disclosures?",
+   "What are the conditions for an empanelled vendor to provide algorithms via a broker's API platform?",
+   "Are there specific SEBI circulars or NSE/BSE rules governing TWAP execution algorithms for retail users?",
+   "What compliance requirements does the stock broker face when providing this vendor's algorithm to its clients?",
+   "Is there a distinction in registration requirements between a 'discretionary' and 'non-discretionary' execution algo for retail clients?"
+  ],
+  "search_queries": [
+   "SEBI empanelment algo provider retail clients registration requirements",
+   "SEBI algorithmic trading disclosure logic full disclosure retail users norms",
+   "stock broker API provisioning empanelled vendor conditions compliance",
+   "SEBI circular algorithmic trading TWAP execution retail investors",
+   "black box vs white box algo SEBI registration criteria",
+   "algo provider empanelment exchange conditions disclosure requirements"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s08": {
+  "sub_questions": [
+   "Does SEBI/NSE consider providing an algorithm to multiple clients as 'algo provision' requiring empanelment?",
+   "What are the registration requirements for an 'algo provider' under SEBI (Algo Trading) Regulations?",
+   "Can a stock broker allow unempanelled algorithms to execute trades on their platform?",
+   "Are there restrictions on 'black box' vs 'white box' algorithm sharing among personal contacts?",
+   "What are the API key and infrastructure compliance requirements for multiple users on one algorithm?",
+   "Does the broker need to perform due diligence on the algorithm's risk management and order management systems?",
+   "Are there any exemptions for 'personal use' or 'algo sharing among friends/relatives' under current regulations?",
+   "What are the reporting and monitoring obligations for the broker when multiple clients use the same algorithm?"
+  ],
+  "search_queries": [
+   "SEBI algo provider empanelment requirements",
+   "NSE algo trading regulations third party usage",
+   "stock broker liability unempanelled algorithm",
+   "SEBI algorithm sharing personal contacts exemption",
+   "API key whitelisting multiple users algo trading",
+   "algo provider registration criteria SEBI",
+   "broker due diligence algorithmic trading systems"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s04": {
+  "sub_questions": [
+   "What are the current eligibility criteria for an Algo Provider to be empanelled with NSE?",
+   "Which specific certifications (e.g., ISO 27001, SOC 2) are mandatory for NSE empanelment?",
+   "What security audits are required and who conducts them?",
+   "Are there any specific API security or infrastructure requirements (e.g., static IP whitelisting, API key rotation)?",
+   "What is the application process and documentation required for NSE Algo Provider registration?",
+   "Are there any restrictions on the type of algorithms or strategies allowed for empanelled providers?",
+   "What are the ongoing compliance and monitoring requirements post-empanelment?"
+  ],
+  "search_queries": [
+   "NSE algo provider empanelment eligibility criteria 2024",
+   "NSE algo provider certification requirements ISO",
+   "NSE algo provider security audit requirements",
+   "NSE algo provider API security whitelisting norms",
+   "SEBI algorithmic trading empanelment norms"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s09": {
+  "sub_questions": [
+   "Does SEBI/NSE allow market orders in algorithmic trading for retail users, or are they restricted to limit orders?",
+   "What are the specific exchange rules (NSE) regarding order types permissible in algo trading?",
+   "Are there segment-specific restrictions (equity vs commodity) for algo order types?",
+   "What are the risk management and order placement limits for algo systems?",
+   "Does the broker need specific empanelment or approval from NSE/SEBI to allow market orders via API?",
+   "Are there circuit breaker or volatility protection mechanisms that would halt market orders?"
+  ],
+  "search_queries": [
+   "SEBI algorithmic trading retail market orders permitted",
+   "NSE algo trading order types equity commodity restrictions",
+   "API order type restrictions retail algo trading India",
+   "SEBI algorithmic trading framework market order limits"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s12": {
+  "sub_questions": [
+   "Does SEBI research analyst code of conduct prohibit sharing or using client login credentials?",
+   "What are the KYC and client authorization requirements for a broker to execute trades on behalf of a client?",
+   "Is there a SEBI-approved mechanism for 'discretionary portfolio management' or 'advisory services' that avoids sharing credentials?",
+   "What are the cybersecurity and data privacy norms (e.g., IT Act, SEBI cybersecurity guidelines) regarding storing client login data?",
+   "Can a broker provide a 'limited purpose login' or 'API access' to a research analyst, and under what conditions?",
+   "Does the broker need to record the client's specific 'buy/sell' authorization for each trade generated by the analyst?"
+  ],
+  "search_queries": [
+   "SEBI research analyst code of conduct client login credentials",
+   "SEBI broker KYC client authorization trade execution",
+   "SEBI discretionary portfolio management vs advisory services",
+   "SEBI cybersecurity guidelines storing client login data",
+   "stock broker API access research analyst whitelisting",
+   "SEBI algorithmic trading client authorization requirements"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s13": {
+  "sub_questions": [
+   "Does SEBI research analyst registration require fees to be collected only on a monthly or quarterly basis, or can fees be collected in advance for longer periods?",
+   "Are there specific prohibitions in the SEBI (Research Analysts) Regulations, 2014 or circulars regarding the timing of fee collection (e.g., advance payment, post-payment, or credit terms)?",
+   "Does the restriction apply only to registered research analysts, or does it also apply to unregistered entities providing research reports?",
+   "Are there exceptions for institutional clients versus retail clients regarding advance fee payment?",
+   "Does the regulation specify a maximum duration for which fees can be collected in advance?",
+   "What are the consequences of violating fee collection norms for a research analyst (penalty, suspension, cancellation of registration)?"
+  ],
+  "search_queries": [
+   "SEBI research analyst fee collection advance payment regulations 2014",
+   "SEBI research analyst regulations prohibited practices fee timing",
+   "SEBI research analyst registration terms conditions fee collection",
+   "SEBI circular research analyst fees prepaid postpaid"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s14": {
+  "sub_questions": [
+   "Does SEBI allow brokers to provide API access for trading assets listed on overseas exchanges?",
+   "What are the registration and empanelment requirements for algo providers offering crypto derivatives?",
+   "Are there specific restrictions on API-based trading for crypto or overseas listed instruments under SEBI/NSE rules?",
+   "What KYC/AML and client suitability checks are required for API algo trading in this segment?",
+   "Does the broker need to empanel the algo provider or can they offer a self-built algo?",
+   "Are there any prohibitions on algorithmic trading for derivatives of overseas exchanges via retail APIs?"
+  ],
+  "search_queries": [
+   "SEBI algorithmic trading API overseas exchange crypto derivatives rules",
+   "NSE empanelment algo provider crypto derivatives overseas listing",
+   "SEBI API trading restrictions overseas listed securities retail clients",
+   "broker API algo trading crypto derivatives compliance SEBI circular"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s07": {
+  "sub_questions": [
+   "Does SEBI/NSE classify 20 orders per second as 'algorithmic trading' requiring specific registration?",
+   "What are the API access requirements for retail clients (static IP, API key whitelisting, hardware requirements)?",
+   "Does the broker need to empanel or register the client as an algo provider if the client uses their own code?",
+   "Are there order placement frequency limits or 'orders per second' thresholds that trigger compliance requirements?",
+   "What risk management controls must the broker implement to prevent excessive order placement?",
+   "Does the client need to register as a research analyst if the strategy involves market analysis?",
+   "What are the broker's liabilities for monitoring and restricting order flow from retail API users?"
+  ],
+  "search_queries": [
+   "SEBI algorithmic trading definition retail API orders per second threshold",
+   "NSE API access requirements static IP whitelisting API key registration",
+   "broker algo provider empanelment process retail client",
+   "orders per second limit broker API compliance SEBI",
+   "retail algorithmic trading registration requirements India securities markets"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s10": {
+  "sub_questions": [
+   "What does the exchange circular on API security specify about static IP whitelisting and frequency of changes?",
+   "Are brokers permitted to dynamically modify client IP whitelists, or must clients maintain static IPs themselves?",
+   "What are the KYC and 'single client per IP' or 'unified client ID' norms that prevent mapping one IP to multiple unrelated clients?",
+   "Does allowing multiple clients behind one static IP violate exchange norms on order attribution and audit trails?",
+   "What are the penalties or enforcement mechanisms if a broker violates API security circulars regarding IP whitelisting?"
+  ],
+  "search_queries": [
+   "SEBI NSE API security circular static IP whitelisting broker client",
+   "algo trading IP whitelisting change frequency daily",
+   "broker mapping one static IP multiple clients office",
+   "exchange circular algo API client IP mapping attribution"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s17": {
+  "sub_questions": [
+   "Does SEBI research analyst registration require mandatory call recording retention?",
+   "Are there specific exemptions for analysts serving only institutional clients (mutual funds/insurance) regarding call recording?",
+   "What is the minimum retention period for call recordings as per SEBI/AMFI guidelines?",
+   "If the analyst stops recording, what are the consequences during a SEBI inspection or complaint investigation?"
+  ],
+  "search_queries": [
+   "SEBI research analyst call recording retention requirement",
+   "SEBI research analyst regulations call recording exemption institutional clients",
+   "AMFI code of conduct research analyst call recording",
+   "SEBI investment advisers call recording retention period"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s15": {
+  "sub_questions": [
+   "Does SEBI consider self-learning AI a 'black box' requiring separate registration or empanelment?",
+   "What are the 'black box' disclosure and validation requirements for algorithms that change daily?",
+   "Can a stock broker provide API access to an unregistered algo provider for self-learning strategies?",
+   "Are there specific SEBI circulars on AI/ML algorithms for retail algo trading?",
+   "What are the risk management and monitoring obligations for daily-retraining algorithms?",
+   "Does the requirement for a 'static' or 'stable' algorithm logic apply to self-learning systems?",
+   "What are the consequences of running an unregistered self-learning algo for retail clients?"
+  ],
+  "search_queries": [
+   "SEBI algorithmic trading registration requirements black box",
+   "SEBI circular algo provider empanelment daily retraining",
+   "NSE API whitelisting static logic algorithmic trading",
+   "SEBI research analyst registration algo provider unregistered"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s16": {
+  "sub_questions": [
+   "What is the registration fee per strategy for a broker to onboard a retail algo client on NSE?",
+   "What is the validity period or renewal requirement for the NSE approval of a retail algo strategy?",
+   "Are there different fee structures for retail vs institutional algo registration on NSE?",
+   "Does the approval validity depend on the broker's empanelment status or the strategy type?"
+  ],
+  "search_queries": [
+   "NSE algo registration fee per strategy retail broker",
+   "NSE algorithmic trading approval validity period retail",
+   "NSE algo provider empanelment fee structure",
+   "SEBI NSE algorithmic trading registration charges"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s18": {
+  "sub_questions": [
+   "Which NSE consolidated circular number governs API/NNF product approval?",
+   "What are the specific eligibility criteria for API/NNF product approval in the current circular?",
+   "Has there been any recent amendment or replacement of the governing circular?",
+   "What are the compliance requirements for the vendor regarding API key management and order audit trails?",
+   "Are there specific technical infrastructure requirements (e.g., static IP, co-location) mentioned in the circular?"
+  ],
+  "search_queries": [
+   "NSE consolidated circular API product approval",
+   "NSE circular API NNF front-end governance",
+   "NSE algo provider empanelment circular latest",
+   "NSE API key whitelisting compliance circular"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s11": {
+  "sub_questions": [
+   "Is a subscription fee for a premium strategy service considered 'investment advice' under SEBI (Research Analyst) Regulations, 2014?",
+   "Does the nature of the service (strategy vs. pure research) trigger different compliance requirements for a registered analyst?",
+   "Are there specific SEBI circulars or notifications that prohibit or allow charging subscription fees for premium research services to retail clients?",
+   "Does the registration category of the analyst (Category I vs Category II) affect the ability to charge such a fee?",
+   "Is there a requirement for the analyst to disclose the fee structure and potential conflicts of interest to the retail client upfront?",
+   "Does charging a high annual fee classify the analyst as a 'portfolio manager' or 'investment adviser' under SEBI regulations, requiring separate registration?"
+  ],
+  "search_queries": [
+   "SEBI Research Analyst Regulations 2014 subscription fee premium service retail client",
+   "SEBI research analyst charging fee for strategy service allowed prohibited",
+   "SEBI research analyst registration category I category II fee charging rules",
+   "SEBI investment adviser vs research analyst charging subscription fee distinction",
+   "SEBI circular research analyst premium service charges retail investors"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s19": {
+  "sub_questions": [
+   "What are the specific SEBI glide-path milestones for retail algo onboarding and what is the compliance deadline?",
+   "Does missing the glide-path milestones impose a permanent or temporary restriction on onboarding new retail algo clients?",
+   "What are the API onboarding requirements for brokers operating post-glide-path deadline (e.g., static IP whitelisting, API key registration, order per second limits)?",
+   "Has SEBI issued any extensions, exemptions, or revised timelines for brokers that missed the original glide-path milestones?",
+   "What are the penalties or regulatory actions for a broker operating an algo API service without glide-path compliance?",
+   "Are there differentiated rules for existing vs. new retail algo clients onboarded after the glide-path deadline?",
+   "What documentation or audit trail must the broker maintain to prove compliance for new retail algo onboarding?"
+  ],
+  "search_queries": [
+   "SEBI algorithmic trading retail glide-path milestone deadline compliance",
+   "SEBI algo API onboarding requirements static IP whitelisting retail clients",
+   "SEBI broker algorithmic trading registration empanelment status February 2026",
+   "SEBI penalties unregistered algo provider retail API trading"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s21": {
+  "sub_questions": [
+   "What are the SEBI/NSE requirements for broker empanelment of algo providers?",
+   "What KYC and due diligence must the broker perform before onboarding an algo provider?",
+   "What are the obligations for API key issuance, whitelisting, and static IP restrictions?",
+   "What record-keeping and audit trails must the broker maintain for algo orders?",
+   "What are the reporting obligations for algo-related order rejections or anomalies?",
+   "Does the broker need to register as an algo provider or associate with an empanelled entity?",
+   "What are the risk management controls (order per second limits, circuit filters) the broker must enforce?"
+  ],
+  "search_queries": [
+   "SEBI broker empanelment algo providers requirements",
+   "NSE API key whitelisting static IP obligations brokers",
+   "broker record-keeping algo trading orders audit trail",
+   "algo provider onboarding KYC due diligence broker SEBI",
+   "risk management controls algo orders order per second threshold"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s20": {
+  "sub_questions": [
+   "Does SEBI require disclosure of AI/LLM usage in research reports or strategy generation?",
+   "What are the 'substantial research' and 'analyst registration' requirements for an entity using LLM-generated content?",
+   "Does the analyst need to register as an 'algo provider' or 'research analyst' if the strategies are executed via APIs?",
+   "What due diligence and risk disclosure obligations apply to LLM-generated financial content?",
+   "Are there specific SEBI circulars on 'black box' algorithms or AI/ML in trading research?",
+   "How does the 'code of conduct' for research analysts apply to automated tooling?"
+  ],
+  "search_queries": [
+   "SEBI research analyst registration requirements AI LLM disclosure",
+   "SEBI algorithmic trading algo provider empanelment conditions",
+   "SEBI circular on black box algorithms AI/ML in trading research",
+   "SEBI code of conduct research analyst disclosure obligations",
+   "API whitelisting and algo provider responsibilities SEBI",
+   "SEBI unregistered fintech research analyst penalties AI generated content"
+  ],
+  "model": "nemotron-lightning"
+ },
+ "s22": {
+  "sub_questions": [
+   "Does SEBI consider the platform an 'algo provider' requiring empanelment?",
+   "Must each research analyst register as a research analyst under SEBI (Research Analysts) Regulations?",
+   "Can brokers accept orders from an unempanelled algo provider?",
+   "Are there restrictions on 'black-box' strategies versus disclosed strategies?",
+   "Does the platform need to comply with NSE/BSE API connectivity and IP whitelisting norms?",
+   "Is there a requirement for the algo provider to ensure analyst compliance before routing?",
+   "What are the consequences of routing orders without proper registration/empanelment?"
+  ],
+  "search_queries": [
+   "SEBI algo provider empanelment requirements",
+   "research analyst registration SEBI regulations black box strategies",
+   "broker acceptance orders unempanelled algo provider",
+   "NSE API whitelisting algo provider platform",
+   "SEBI algorithmic trading regulations research analyst obligations"
+  ],
+  "model": "nemotron-lightning"
+ }
+}

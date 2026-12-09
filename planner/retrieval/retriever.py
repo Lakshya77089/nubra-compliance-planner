@@ -115,7 +115,7 @@ class Retriever:
             fq = _fts_safe(q)
             if fq:
                 try:
-                    ranked_lists.append(self.table.search(fq, query_type="fts").limit(k).select(["chunk_id"]).to_list())
+                    ranked_lists.append(self.table.search(fq, query_type="fts", fts_columns="search_text").limit(k).select(["chunk_id"]).to_list())
                 except Exception:  # an FTS parse error must not fail the request
                     pass
             for results in ranked_lists:

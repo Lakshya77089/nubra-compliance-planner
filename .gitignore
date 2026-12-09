@@ -12,3 +12,4 @@ data/index/
 data/models/
 data/optimize_cache.db
 data/ledger.json
+data/bench/
