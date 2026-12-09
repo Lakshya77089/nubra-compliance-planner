@@ -33,7 +33,7 @@
 <p><b>Per request</b>, there are three LLM steps and two deterministic ones. Each LLM step's model is chosen by the optimizer.</p>
 <ol>
   <li><b>analyze</b> (LLM): turns the scenario into actors, sub-questions and 4&ndash;8 search queries in the regulators' wording. Retrieval on the raw scenario missed sub-topics.</li>
-  <li><b>retrieve</b> (no LLM): vector + BM25 per query, fused with RRF. Superseded documents are penalised. Each query's best passage is guaranteed a slot, then a cross-encoder reranks. Passages from an amended clause automatically pull in the amending document. The result is packed into a 7k-token budget, and every passage is tagged with its document, date and in-force status.</li>
+  <li><b>retrieve</b> (no LLM): vector + BM25 per query, fused with RRF. Superseded documents are penalised. Each query's best passage is guaranteed a slot, then a cross-encoder (jina-reranker-v1-turbo) reranks. Each chunk is indexed with a header of its document title, date and section. Passages from an amended clause automatically pull in the amending document. The result is packed into a 7k-token budget, and every passage is tagged with its document, date and in-force status.</li>
   <li><b>draft</b> (LLM): writes the plan, not-allowed items and open questions as JSON. Each claim cites a <code>chunk_id</code> plus a verbatim quote. The code, not the model, fills in document and page, so page numbers can't be invented. The prompt states the precedence rule: newer beats older, regulation &gt; circular &gt; FAQ. Resolved conflicts are listed in <code>relied_on</code>.</li>
   <li><b>verify</b> (deterministic, then an optional LLM judge): each quote must fuzzy-match the cited chunk at &ge;88. Citations to superseded documents are dropped. A judge then checks that each quote supports its claim. The optimizer can switch the judge off.</li>
   <li><b>repair</b>: if most claims lost their citations, the plan is re-drafted once. Any claim still unsupported becomes an <i>open question</i> instead of a guess.</li>
@@ -81,6 +81,7 @@
   <li><b>The analyze step.</b> It only needs keyword-quality queries, so moving it to the smallest model barely changed retrieval.</li>
   <li><b>Retrieval</b> was rebuilt after profiling (below). Quality held despite the smaller models, helped by the retrieval fix in section 4; that run changed both at once, so their effects are not separated.</li>
 </ul>
+<p><b>Retrieval, measured separately ($0):</b> <code>scripts/retrieval_bench.py</code> checks whether the labelled page (&plusmn;1) of each of 48 key points reaches the draft context, with no draft calls. Of 9 local setups, bigger embedding models scored <i>worse</i> (75&ndash;88%) and a 2&nbsp;GB reranker matched the best but took 21&nbsp;s; chunk headers + jina-turbo raised it from 91.7% to <b>97.9%</b> and was faster (1.56 &rarr; 1.24&nbsp;s). Full eval, same models: quality 0.939 &rarr; <b>0.967</b>, key-point recall 0.896 &rarr; 0.977, $0.0042 &rarr; $0.0040, p95 74 &rarr; 52&nbsp;s.</p>
 <p>The <b>judge</b> is the third saving: off, it costs nothing and quality rises, because the over-strict judge was turning correct claims into open questions (section 4).</p>
 
 <h2>4. A wrong answer it produced, how I caught it, what changed</h2>
