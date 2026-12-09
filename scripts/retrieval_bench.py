@@ -25,6 +25,7 @@ import copy
 import csv
 import json
 import os
+import pathlib
 import statistics
 import sys
 import time
@@ -51,6 +52,9 @@ VARIANTS: dict[str, dict] = {
     # same retrieval as production, but the corpus is parsed with tables as markdown rows
     "headers+jina+tables": {"contextual_headers": True, "reranker_model": "jinaai/jina-reranker-v1-turbo-en",
                             "ingest_tables": True},
+    # production config as it is in pipeline.yaml (hybrid chunker after the robustness fixes)
+    "production": {},
+    "production-no-synonyms": {"synonyms_file": None},
 }
 
 
@@ -105,19 +109,29 @@ def run_variant(name: str, overrides: dict, scenarios: list[dict], analysis: dic
     vdir.mkdir(parents=True, exist_ok=True)
     (vdir / "pipeline.yaml").write_text(yaml.safe_dump(cfg), encoding="utf-8")
     os.environ["PIPELINE_CONFIG"] = str(vdir / "pipeline.yaml")
-    # variants that only change reranking share the baseline's index
-    index_keys = ("embedding_model", "contextual_headers")
-    index_name = name if tables or any(k in overrides for k in index_keys) else "baseline"
-    os.environ["LANCEDB_DIR"] = str(BENCH / index_name / "lancedb")
-    if tables:  # its own corpus (chunks.jsonl / pages.jsonl), parsed with tables
-        os.environ["CORPUS_DIR"] = str(BENCH / index_name / "corpus")
+    # Corpus and index are keyed by everything that shapes them (chunker + parser code,
+    # tables, embedding model, headers), so a code change can never reuse a stale index.
+    import hashlib
+    from planner.ingest import chunker, pdf
+    code = hashlib.sha1((pathlib.Path(chunker.__file__).read_bytes() + pdf.PARSER_VERSION.encode())).hexdigest()[:8]
+    corpus_key = f"corpus-{code}-t{int(bool(tables))}"
+    r_cfg = cfg["retrieval"]
+    index_key = hashlib.sha1(f"{corpus_key}|{r_cfg['embedding_model']}|{r_cfg.get('contextual_headers', False)}"
+                             .encode()).hexdigest()[:10]
+    os.environ["CORPUS_DIR"] = str(BENCH / corpus_key)
+    os.environ["LANCEDB_DIR"] = str(BENCH / f"idx-{index_key}")
 
+    from planner.ingest.build import build_corpus, corpus_dir, write_corpus
+    from planner.registry import load_registry
     from planner.retrieval.index import build_index, db_dir
     from planner.retrieval.retriever import Retriever
+    if not (corpus_dir() / "chunks.jsonl").exists():
+        write_corpus(*build_corpus(load_registry(), tables=bool(tables)))
+        print(f"  built corpus {corpus_key}", flush=True)
     if not (db_dir() / "index_info.json").exists():
         t = time.perf_counter()
-        build_index(rebuild_corpus=bool(tables))
-        print(f"  built index for {index_name} in {time.perf_counter() - t:.0f}s", flush=True)
+        build_index(rebuild_corpus=False)
+        print(f"  built index idx-{index_key} in {time.perf_counter() - t:.0f}s", flush=True)
     r = Retriever()
     r.warm_up()
 
@@ -173,11 +187,19 @@ def main() -> None:
         rows.append(row)
         print(f"  hit@ctx {row['hit@ctx']}  exact {row['exact@ctx']}  doc {row['doc@ctx']}  "
               f"{row['ms']} ms (p95 {row['p95_ms']})  ~{row['tokens']} tokens", flush=True)
+    # merge into the existing table: re-run variants replace their row, others are kept
+    fields = [k for k in rows[0] if k != "missed"]
+    old = []
+    if (OUT / "results.csv").exists():
+        with open(OUT / "results.csv", encoding="utf-8") as f:
+            old = [r for r in csv.DictReader(f) if r["variant"] not in {x["variant"] for x in rows}]
     with open(OUT / "results.csv", "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=[k for k in rows[0] if k != "missed"], extrasaction="ignore")
+        w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
         w.writeheader()
-        w.writerows(rows)
-    (OUT / "missed.json").write_text(json.dumps({r["variant"]: r["missed"] for r in rows}, indent=1))
+        w.writerows(old + rows)
+    missed = json.loads((OUT / "missed.json").read_text()) if (OUT / "missed.json").exists() else {}
+    missed.update({r["variant"]: r["missed"] for r in rows})
+    (OUT / "missed.json").write_text(json.dumps(missed, indent=1))
     print(f"wrote {OUT / 'results.csv'}")
 
 

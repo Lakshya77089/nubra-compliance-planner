@@ -34,8 +34,10 @@ def test_registry_status():
     reg = load_registry()
     assert reg.get("10").superseded_by == "11"
     assert reg.get("13").is_superseded
-    assert {a.by for a in reg.amendments_for("05", "2.4.1.1")} == {"08"}
-    assert reg.amendments_for("05", "9.1") == []
+    # amendments are matched by quote on the page, not by clause number
+    amended = reg.amendments_for("05", 3, "2.4.1. 1st level category (Front end): 2.4.1.1. Client Direct API")
+    assert {a.by for a in amended} == {"08"}
+    assert reg.amendments_for("05", 9, "an unrelated passage about something else") == []
 
 
 @pytest.fixture(scope="module")

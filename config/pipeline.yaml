@@ -11,6 +11,7 @@ retrieval:
   context_token_budget: 7000
   superseded_penalty: 0.5  # RRF score multiplier for chunks of superseded documents
   min_evidence_cosine: 0.55 # only catches clearly off-domain sub-questions; in-domain gaps are left to the draft step + verifier
+  synonyms_file: config/synonyms.yaml  # query expansion phrases; null = off (domain-specific)
 
 # LLM steps the optimizer chooses models for. optional: step may be disabled (model: null).
 llm_steps:

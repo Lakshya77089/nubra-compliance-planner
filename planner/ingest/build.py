@@ -7,6 +7,7 @@ the quoted words really appear on the cited page.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from collections import Counter
 from dataclasses import asdict, dataclass
@@ -16,6 +17,14 @@ from planner.ingest.chunker import chunk_clauses, chunk_page, normalize_ws
 from planner.ingest.docx_parser import parse_docx
 from planner.ingest.pdf import PARSER_VERSION, Page, parse_pdf
 from planner.registry import ROOT, Registry, load_registry, validate_files
+
+log = logging.getLogger("planner.ingest")
+LOW_TEXT_CHARS = 30   # a PDF page with less text than this is probably an image (scanned)
+
+
+class IngestError(ValueError):
+    """A registered document produced no usable text (e.g. a scanned PDF; OCR is not supported)."""
+
 
 RAW_DIR = ROOT / "data" / "raw"
 INDEX_DIR = ROOT / "data" / "index"  # default corpus location
@@ -71,8 +80,11 @@ class PageText:
 
 def build_corpus(registry: Registry, raw_dir: Path = RAW_DIR, tables: bool | None = None,
                  stats: Counter | None = None) -> tuple[list[Chunk], list[PageText]]:
-    """stats, if given, counts PDF pages per parse method (flat / tables / flat_fallback)."""
+    """stats, if given, counts PDF pages per parse method (flat / tables / flat_fallback)
+    and pages with almost no text (low_text). Raises IngestError if a document yields no
+    chunks at all, instead of silently leaving it out of every answer."""
     validate_files(raw_dir, registry)
+    problems: list[str] = []
     tables = tables_enabled() if tables is None else tables
     chunks: list[Chunk] = []
     pages: list[PageText] = []
@@ -95,7 +107,14 @@ def build_corpus(registry: Registry, raw_dir: Path = RAW_DIR, tables: bool | Non
 
         if path.suffix.lower() == ".pdf":
             carried = None
-            for p in _parse_pdf_cached(path, meta, tables):
+            parsed = _parse_pdf_cached(path, meta, tables)
+            low = sum(1 for p in parsed if len(p.text.strip()) < LOW_TEXT_CHARS)
+            if stats is not None:
+                stats["low_text"] += low
+            if parsed and low > len(parsed) / 2:
+                log.warning("%s: %d of %d pages have almost no text (scanned? OCR is not supported)",
+                            meta.file, low, len(parsed))
+            for p in parsed:
                 if stats is not None:
                     stats[p.method] += 1
                 pages.append(PageText(meta.id, meta.file, p.number, None, normalize_ws(p.text)))
@@ -107,6 +126,11 @@ def build_corpus(registry: Registry, raw_dir: Path = RAW_DIR, tables: bool | Non
             for rc in chunk_clauses([(c.label, c.text) for c in clauses]):
                 pages.append(PageText(meta.id, meta.file, None, section(rc.clause), rc.text))
                 add(None, rc.clause, rc.text)
+        if not any(c.doc_id == meta.id for c in chunks):
+            problems.append(f"{meta.file}: no text could be extracted (scanned or image-only? "
+                            f"OCR is not supported; provide a text-based PDF)")
+    if problems:
+        raise IngestError("; ".join(problems))
     return chunks, pages
 
 

@@ -15,13 +15,33 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_REGISTRY = ROOT / "config" / "documents.yaml"
+QUOTE_MATCH = 88  # same threshold as the citation verifier
 
 
 @dataclass(frozen=True)
 class Amendment:
-    clause: str
+    """One clause-level change, anchored by quotes on both sides (not by clause numbers,
+    which chunking cannot always recover).
+
+    target_*: where the amended text is in this document (page None for Word documents).
+    by_*:     where the amending document says it (doc id, page, quote).
+    basis:    explicit (the amending text names the change) | derived (follows from
+              comparing documents) | inferred (an interpretation). Only explicit amendments
+              are active: linked in retrieval and shown to the drafting model. The others
+              are kept on record for human review and never reach the model.
+    """
+    clause: str               # human label only, e.g. "7(b)", "Criterion 6"
+    target_page: int | None
+    target_quote: str
     by: str
-    note: str
+    by_page: int | None
+    by_quote: str
+    basis: str = "explicit"
+    note: str = ""
+
+    @property
+    def active(self) -> bool:
+        return self.basis == "explicit"
 
 
 @dataclass(frozen=True)
@@ -67,15 +87,12 @@ class Registry:
     def get(self, doc_id: str) -> DocMeta:
         return self.docs[doc_id]
 
-    def amendments_for(self, doc_id: str, clause: str | None) -> list[Amendment]:
-        """Amendments touching this clause (prefix match: '2.4' covers '2.4.1')."""
-        if not clause:
-            return []
-        out = []
-        for a in self.docs[doc_id].amendments:
-            if clause == a.clause or clause.startswith(a.clause + "."):
-                out.append(a)
-        return out
+    def amendments_for(self, doc_id: str, page: int | None, text: str) -> list[Amendment]:
+        """Active amendments whose target quote is in this text (on the stated page)."""
+        from planner.textmatch import quote_score
+        return [a for a in self.docs[doc_id].amendments
+                if a.active and (a.target_page is None or a.target_page == page)
+                and quote_score(a.target_quote, text) >= QUOTE_MATCH]
 
 
 def _load(path: Path) -> Registry:
@@ -95,8 +112,12 @@ def _load(path: Path) -> Registry:
             superseded_by=d.get("superseded_by"),
             supersedes=tuple(d.get("supersedes", [])),
             supersedes_parts_of=tuple(d.get("supersedes_parts_of", [])),
-            amendments=tuple(Amendment(str(a["clause"]), str(a["by"]), a.get("note", ""))
-                             for a in d.get("amendments", [])),
+            amendments=tuple(Amendment(
+                clause=str(a.get("clause", "")),
+                target_page=a["target"].get("page"), target_quote=a["target"]["quote"],
+                by=str(a["by"]["doc"]), by_page=a["by"].get("page"), by_quote=a["by"]["quote"],
+                basis=a.get("basis", "explicit"), note=a.get("note", ""))
+                for a in d.get("amendments", [])),
             page_range=tuple(d["page_range"]) if d.get("page_range") else None,
             strip_footnotes=bool(d.get("strip_footnotes", False)),
             clause_name=d.get("clause_name", "Para"),

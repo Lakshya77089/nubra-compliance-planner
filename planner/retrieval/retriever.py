@@ -12,6 +12,9 @@ from __future__ import annotations
 
 import asyncio
 import re
+from pathlib import Path
+
+import yaml
 
 import numpy as np
 from dataclasses import dataclass, field
@@ -19,33 +22,12 @@ from dataclasses import dataclass, field
 from planner.config import load_pipeline
 from planner.ingest.build import Chunk, load_chunks
 from planner.llm.providers import estimate_tokens
-from planner.registry import Registry, load_registry
+from planner.registry import Amendment, Registry, load_registry
+from planner.textmatch import quote_score
 from planner.retrieval.index import embed, open_table, reranker
 
 RRF_K = 60
 
-# Domain synonyms: scenario wording -> the wording the circulars use.
-SYNONYMS = {
-    "black box": "black box algo research analyst logic not disclosed",
-    "hidden logic": "black box algo logic not disclosed research analyst",
-    "logic is hidden": "black box algo logic not disclosed research analyst",
-    "research analyst": "research analyst registration black box algo research report",
-    "white box": "white box algo logic disclosed replicable",
-    "python": "client developed algo tech savvy API",
-    "own strategy": "tech savvy client self developed algo",
-    "api key": "unique API key static IP vendor client specific",
-    "shared key": "unique vendor client specific API key open API not allowed",
-    "fintech": "algo provider empanelment agent of broker",
-    "vendor": "algo provider empanelled vendor",
-    "unregistered": "registration empanelment SEBI registered intermediary",
-    "subscription": "research analyst fees model portfolio",
-    "fees": "research analyst fee limit advance fees",
-    "2fa": "two factor authentication OAuth",
-    "login": "two factor authentication OAuth API session logout",
-    "high frequency": "orders per second threshold TOPS registration",
-    "orders per second": "threshold order per second TOPS 10 orders",
-    "multiple brokers": "algo registration each broker exchange algo ID",
-}
 
 
 @dataclass
@@ -53,6 +35,7 @@ class ScoredChunk:
     chunk: Chunk
     score: float            # cross-encoder score (higher = more relevant)
     reason: str = "search"  # search | amendment
+    amendments: list[Amendment] = field(default_factory=list)  # active amendments of this chunk
 
 
 @dataclass
@@ -61,10 +44,19 @@ class RetrievalResult:
     unsupported: list[str] = field(default_factory=list)  # sub-questions with no good evidence
 
 
-def expand_queries(queries: list[str]) -> list[str]:
+def load_synonyms(path: str | None) -> dict[str, str]:
+    """Trigger phrase -> extra search words (config/synonyms.yaml); None/missing -> none."""
+    if not path:
+        return {}
+    from planner.registry import ROOT
+    f = Path(path) if Path(path).is_absolute() else ROOT / path
+    return {str(k).lower(): str(v) for k, v in (yaml.safe_load(f.read_text(encoding="utf-8")) or {}).items()}
+
+
+def expand_queries(queries: list[str], synonyms: dict[str, str] | None = None) -> list[str]:
     out = list(dict.fromkeys(q.strip() for q in queries if q.strip()))
     joined = " ".join(out).lower()
-    for key, extra in SYNONYMS.items():
+    for key, extra in (synonyms or {}).items():
         if key in joined:
             out.append(extra)
     return out
@@ -85,6 +77,8 @@ class Retriever:
             self.by_doc.setdefault(c.doc_id, []).append(c)
         # Chunk vectors in memory (1-2k x 384 floats): cheap similarity for the evidence
         # check and amendment linking, instead of extra cross-encoder passes (~0.2 s/pair on CPU).
+        self.amend_links = self._link_amendments()
+        self.synonyms = load_synonyms(self.cfg.get("synonyms_file"))
         tbl = self.table.to_arrow().select(["chunk_id", "vector"])
         self.row = {cid: i for i, cid in enumerate(tbl.column("chunk_id").to_pylist())}
         vecs = np.array(tbl.column("vector").to_pylist(), dtype=np.float32)
@@ -139,22 +133,32 @@ class Retriever:
         n = self.cfg.get("rerank_chars", 700)  # the head of a clause carries its subject
         return list(reranker(self.cfg["reranker_model"]).rerank(query, [c.text[:n] for c in chunks]))
 
-    def _amendments(self, selected: list[ScoredChunk], query: str) -> list[ScoredChunk]:
-        """For every selected chunk whose clause was amended later, add the most relevant
-        chunk of the amending document so the model sees the current rule."""
+    def _link_amendments(self) -> dict[str, list[tuple[Amendment, Chunk]]]:
+        """chunk_id -> [(amendment, amending chunk)], computed once. A chunk is amended if it
+        contains an active amendment's target quote on the stated page; the amending chunk is
+        the one holding the amendment's own quote on its stated page. Quotes, not clause
+        numbers, so it works however the text was chunked."""
+        links: dict[str, list[tuple[Amendment, Chunk]]] = {}
+        for c in self.chunks.values():
+            for a in self.registry.amendments_for(c.doc_id, c.page, c.text):
+                by = [b for b in self.by_doc.get(a.by, []) if a.by_page is None or b.page == a.by_page]
+                scored = [(quote_score(a.by_quote, b.text), b) for b in by]
+                best = max(scored, key=lambda t: t[0], default=(0, None))
+                if best[1] is not None and best[0] >= 88:
+                    links.setdefault(c.chunk_id, []).append((a, best[1]))
+        return links
+
+    def _amendments(self, selected: list[ScoredChunk]) -> list[ScoredChunk]:
+        """For every selected chunk that a later document amends, add the amending chunk so
+        the model reads the current rule next to the old one."""
         have = {s.chunk.chunk_id for s in selected}
         added: list[ScoredChunk] = []
         for s in selected:
-            for a in self.registry.amendments_for(s.chunk.doc_id, s.chunk.clause):
-                cands = [c for c in self.by_doc.get(a.by, []) if c.chunk_id not in have]
-                if not cands:
-                    continue
-                # prefer chunks that mention the amended clause number
-                mention = [c for c in cands if a.clause.split()[-1] in c.text] or cands
-                scores = self._cosine([query + " " + a.note], mention)[0]
-                best = max(zip(scores.tolist(), mention), key=lambda t: t[0])
-                have.add(best[1].chunk_id)
-                added.append(ScoredChunk(best[1], best[0], reason="amendment"))
+            for a, amending in self.amend_links.get(s.chunk.chunk_id, []):
+                s.amendments.append(a)
+                if amending.chunk_id not in have:
+                    have.add(amending.chunk_id)
+                    added.append(ScoredChunk(amending, s.score, reason="amendment"))
         return added
 
     def _pack(self, chunks: list[ScoredChunk]) -> list[ScoredChunk]:
@@ -176,7 +180,7 @@ class Retriever:
         return [q for q, sim in zip(sub_questions, sims) if sim < self.cfg["min_evidence_cosine"]]
 
     def retrieve_sync(self, scenario: str, queries: list[str], sub_questions: list[str]) -> RetrievalResult:
-        qs = expand_queries([scenario, *queries])
+        qs = expand_queries([scenario, *queries], self.synonyms)
         fused, per_query_best = self._search(qs)
         candidates = sorted(fused, key=fused.get, reverse=True)[: self.cfg["rerank_candidates"]]
         candidates += [c for c in per_query_best if c not in candidates]
@@ -194,7 +198,7 @@ class Retriever:
         selected = [s for s in ranked if s.chunk.chunk_id in must]
         selected += [s for s in ranked if s.chunk.chunk_id not in must][: max(0, self.cfg["final_k"] - len(selected))]
         selected.sort(key=lambda s: s.score, reverse=True)
-        selected += self._amendments(selected, rerank_q)
+        selected += self._amendments(selected)
         packed = self._pack(selected)
         unsupported = self._evidence(sub_questions, packed) if sub_questions else []
         return RetrievalResult(chunks=packed, unsupported=unsupported)
@@ -213,8 +217,9 @@ def format_context(result: RetrievalResult, registry: Registry) -> str:
         where = f"page {c.page}" if c.page is not None else (c.section or "")
         clause = f" | {c.section}" if c.section and c.page is not None else ""
         amend = ""
-        notes = registry.amendments_for(c.doc_id, c.clause)
-        if notes:
-            amend = " | AMENDED: " + "; ".join(f"{a.clause} by doc {a.by} ({a.note})" for a in notes)
+        if s.amendments:  # active (explicit) amendments only; shown as the amending quote
+            amend = " | AMENDED: " + "; ".join(
+                f'{a.clause} by doc {a.by}' + (f" p{a.by_page}" if a.by_page else "") + f': "{a.by_quote}"'
+                for a in s.amendments)
         blocks.append(f"[chunk_id={c.chunk_id} | doc {meta.tag()} | {where}{clause}{amend}]\n{c.text}")
     return "\n\n".join(blocks)

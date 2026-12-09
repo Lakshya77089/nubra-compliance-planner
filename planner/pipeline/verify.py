@@ -13,34 +13,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from rapidfuzz import fuzz
-
 from planner.ingest.build import Chunk
 from planner.observability import metrics
 from planner.pipeline.schemas import (Citation, DraftCitation, DraftOut, NotAllowed, OpenQuestion,
                                       PlanStep, Verification)
 from planner.registry import Registry
 
-MIN_QUOTE_CHARS = 12
-
-_TRANS = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-",
-                        "—": "-", " ": " ", "": " ", "•": " "})
-
-
-def norm(s: str) -> str:
-    s = s.translate(_TRANS).lower()
-    s = re.sub(r"(\w)-\s+(\w)", r"\1\2", s)  # words hyphen-broken across lines
-    s = re.sub(r"[^\w\s%₹.]", " ", s)
-    return re.sub(r"\s+", " ", s).strip()
-
-
-def quote_score(quote: str, text: str) -> float:
-    q, t = norm(quote), norm(text)
-    if len(q) < MIN_QUOTE_CHARS:
-        return 0.0
-    if q in t:
-        return 100.0
-    return fuzz.partial_ratio(q, t)
+from planner.textmatch import MIN_QUOTE_CHARS, norm, quote_score  # noqa: F401 (re-exported)
 
 
 @dataclass

@@ -1,0 +1,23 @@
+# Query expansion: when a trigger phrase appears in the scenario or search queries, the
+# extra words are added as one more search query. Domain-specific (written for the
+# SEBI/NSE documents); set retrieval.synonyms_file to null in pipeline.yaml to turn it off,
+# or point it to another file for another corpus.
+black box: black box algo research analyst logic not disclosed
+hidden logic: black box algo logic not disclosed research analyst
+logic is hidden: black box algo logic not disclosed research analyst
+research analyst: research analyst registration black box algo research report
+white box: white box algo logic disclosed replicable
+python: client developed algo tech savvy API
+own strategy: tech savvy client self developed algo
+api key: unique API key static IP vendor client specific
+shared key: unique vendor client specific API key open API not allowed
+fintech: algo provider empanelment agent of broker
+vendor: algo provider empanelled vendor
+unregistered: registration empanelment SEBI registered intermediary
+subscription: research analyst fees model portfolio
+fees: research analyst fee limit advance fees
+2fa: two factor authentication OAuth
+login: two factor authentication OAuth API session logout
+high frequency: orders per second threshold TOPS registration
+orders per second: threshold order per second TOPS 10 orders
+multiple brokers: algo registration each broker exchange algo ID
