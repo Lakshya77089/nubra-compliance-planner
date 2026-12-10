@@ -10,12 +10,36 @@ Given a business scenario about algorithmic trading in India, the service propos
 
 ## Quick start
 
+**1. Get one API key.** One key is enough; every model whose key is missing is skipped automatically.
+
+| Key in `.env` | Get it at | Free limits | What it runs |
+|---|---|---|---|
+| `OPENROUTER_API_KEY` (**recommended**) | [openrouter.ai/keys](https://openrouter.ai/keys) | free models: 20 requests/min, 50/day (1,000/day after a one-time $10 credit purchase) | the selected setup: Nemotron Lightning (analyze) + Super (draft) |
+| `GEMINI_API_KEY` (backup) | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | free tier, no card; Google sets the limits per project | Gemma 4 + Gemini Flash-Lite. Works alone, but slower (~90 s), and Google sometimes returns 503 "high demand" |
+| `GROQ_API_KEY` (optional extra) | [console.groq.com/keys](https://console.groq.com/keys) | free plan: 8K tokens/min | the analyze step only; 8K tokens/min is less than one draft prompt, so Groq alone can't answer |
+
+An answer makes 2 model calls, so one free OpenRouter key gives about **25 answers a day**. `eval` (22 scenarios, plus a judge call each) and `optimize` need more than one day's free quota: add the $10 credit, or a Gemini key as well. To use your own models instead (OpenAI, Anthropic, Ollama...), see [Models](#models).
+
+**2. Run it.**
+
 ```bash
-cp .env.example .env          # add your model keys (see "Models")
-docker compose up --build     # builds the index into the image, serves on :8000
+cp .env.example .env          # paste your key(s) into .env
+docker compose up --build     # first build takes a few minutes: it downloads the embedding and
+                              # reranker models and builds the index; then serves on :8000
 curl -s localhost:8000/v1/plan -H 'content-type: application/json' \
   -d '{"scenario":"A stockbroker wants to let its retail clients run their own Python strategies through its trading API. What must it do?"}'
 ```
+
+An answer takes about 30&ndash;45 s on the free models.
+
+**If something fails:**
+
+| You see | Meaning | Do this |
+|---|---|---|
+| `502 upstream_error ... OPENROUTER_API_KEY is not set` | no key for any model of a step | put a key in `.env`, then `docker compose up` again |
+| `429 rate_limited` | the provider's free quota or per-minute limit is used up | wait (OpenRouter's daily quota resets at 00:00 UTC), or add a key or credit |
+| `503 ... high demand` from Google | Gemini is overloaded for a moment | retry; with an OpenRouter key as well, the service falls back automatically |
+| `402 budget_exceeded` | `PER_REQUEST_CAP_USD` or `TOTAL_BUDGET_USD` would be crossed | raise them in `.env` (prices are reference prices; the free models actually bill $0) |
 
 Open **http://localhost:8000** for the web app: live progress per pipeline step, the cited plan, and links that open each source document at the cited page.
 

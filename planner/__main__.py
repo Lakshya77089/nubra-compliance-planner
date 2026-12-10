@@ -5,6 +5,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sys
 
 from planner.registry import ROOT
@@ -19,7 +20,12 @@ def load_dotenv(path=ROOT / ".env") -> None:
         if not line or line.startswith("#") or "=" not in line:
             continue
         k, v = line.split("=", 1)
-        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+        v = v.strip()
+        if v[:1] in ('"', "'"):
+            v = v[1:].split(v[0], 1)[0]  # quoted value: taken as is, up to the closing quote
+        else:
+            v = re.split(r"(?:^|\s+)#", v, maxsplit=1)[0].strip()  # drop an inline comment, as Docker Compose does
+        os.environ.setdefault(k.strip(), v)
 
 
 def cmd_ingest(_):

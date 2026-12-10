@@ -212,7 +212,7 @@ All runs use OpenRouter free models with reference prices (see `config/models.ya
 
 - **The bottleneck is the provider's rate limit, not the server.** An answer needs one analyze call and one draft call; at 16 requests/min per model that is about **16 answers/min** sustained. More replicas don't raise it; more keys or higher provider limits do.
 - **Bursts:** a call queues up to 120 s for its model before falling back, so bursts of roughly 30–40 still succeed (an estimate from the limits, not measured); beyond that, clean 429/504 errors.
-- **Free-tier day:** 11 keys × 50 requests ≈ 275 answers/day.
+- **Free-tier day:** one OpenRouter free key allows 50 requests/day ≈ 25 answers; with a one-time $10 credit, 1,000 requests/day ≈ 500 answers. Gemini and Groq keys add their own quotas.
 - **Server side:** `MAX_INFLIGHT = 64` per process (503 beyond). Retrieval CPU is ~1.2 s per request in a thread pool; with paid, high-RPM models this becomes the limit, which is what Redis-backed replicas are for.
 
 ### 2.9 Known limitations

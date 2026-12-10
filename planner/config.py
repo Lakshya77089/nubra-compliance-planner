@@ -101,7 +101,10 @@ def load_selected(models: dict[str, ModelConfig], path: Path | None = None) -> d
     path = path or _path("SELECTED_CONFIG", "selected.yaml")
     pipeline = load_pipeline()
     steps = list(pipeline["llm_steps"].keys())
-    by_price = sorted(models.values(), key=lambda m: (m.price_per_million_tokens.output,
+    # Only models whose API key is set can be called; if none has a key, keep them all so the
+    # error names the missing variable.
+    usable = {k: m for k, m in models.items() if m.has_key()} or models
+    by_price = sorted(usable.values(), key=lambda m: (m.price_per_million_tokens.output,
                                                        m.price_per_million_tokens.input))
     default = StepChoice(model=by_price[0].id, fallbacks=[m.id for m in by_price[1:3]])
     chosen: dict[str, StepChoice] = {s: default for s in steps}
@@ -109,10 +112,11 @@ def load_selected(models: dict[str, ModelConfig], path: Path | None = None) -> d
         raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
         for step, choice in (raw.get("steps") or {}).items():
             c = StepChoice(**choice)
-            known = [m for m in c.chain() if m in models]
+            known = [m for m in c.chain() if m in usable]
             if c.model is not None and len(known) < len(c.chain()):
-                # selected.yaml refers to models no longer configured (e.g. a new models.yaml
-                # before `optimize` is re-run): keep the known ones, else use the default chain.
+                # selected.yaml names models that are no longer configured, or whose key isn't
+                # set (someone running with only one provider's key): keep the usable ones,
+                # else use the cheapest usable models.
                 c = StepChoice(model=known[0], fallbacks=known[1:]) if known else default
             chosen[step] = c
     return chosen

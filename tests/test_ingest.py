@@ -65,3 +65,20 @@ def test_doc16_page_range(corpus):
     _, pages = corpus
     nums = [p.page for p in pages if p.doc_id == "16"]
     assert min(nums) == 4 and max(nums) == 55
+
+
+def test_dotenv_strips_inline_comments(tmp_path, monkeypatch):
+    """`cp .env.example .env` leaves empty keys followed by comments; they must stay empty,
+    so models without a key are skipped instead of sending the comment as a key."""
+    import os
+    from planner.__main__ import load_dotenv
+    env = tmp_path / ".env"
+    env.write_text('EMPTY_K=          # optional: https://x.example\nSET_K=abc,def   # two keys\n'
+                   'QUOTED_K="a # not a comment"\n# FULL_LINE=1\n', encoding="utf-8")
+    for k in ("EMPTY_K", "SET_K", "QUOTED_K", "FULL_LINE"):
+        monkeypatch.delenv(k, raising=False)
+    load_dotenv(env)
+    assert os.environ["EMPTY_K"] == "" and os.environ["SET_K"] == "abc,def"
+    assert os.environ["QUOTED_K"] == "a # not a comment" and "FULL_LINE" not in os.environ
+    for k in ("EMPTY_K", "SET_K", "QUOTED_K"):
+        monkeypatch.delenv(k, raising=False)

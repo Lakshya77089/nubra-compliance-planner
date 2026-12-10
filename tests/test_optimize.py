@@ -105,6 +105,29 @@ def test_selected_with_unknown_models_falls_back_to_configured_chain(tmp_path):
     assert s["verify"].chain() == []
 
 
+def test_selected_skips_models_without_a_key(tmp_path, monkeypatch):
+    """Someone who clones the repo with only one provider's key must still get a working
+    chain for every step, built from the models they can actually call."""
+    from planner.config import ModelConfig, load_selected
+
+    def m(i, env, price):
+        return ModelConfig(id=i, api="openai", model=i, api_key_env=env, base_url="http://x",
+                           price_per_million_tokens={"input": price, "output": price})
+    models = {"a-big": m("a-big", "A_KEY", 5.0), "a-small": m("a-small", "A_KEY", 0.1),
+              "b-mid": m("b-mid", "B_KEY", 1.0), "b-small": m("b-small", "B_KEY", 0.2)}
+    sel = tmp_path / "selected.yaml"
+    sel.write_text("steps:\n  analyze: {model: a-small, fallbacks: [b-small]}\n"
+                   "  draft: {model: a-big, fallbacks: [a-small]}\n  verify: {model: null, fallbacks: []}\n")
+    monkeypatch.delenv("A_KEY", raising=False)
+    monkeypatch.setenv("B_KEY", "k")
+    s = load_selected(models, sel)
+    assert s["analyze"].chain() == ["b-small"]           # keyless a-small dropped
+    assert s["draft"].chain() == ["b-small", "b-mid"]    # nothing usable left: cheapest keyed models
+    assert s["verify"].chain() == []
+    monkeypatch.delenv("B_KEY")                          # no key at all: chain kept, error names the variable
+    assert load_selected(models, sel)["draft"].chain() == ["a-big", "a-small"]
+
+
 def test_provider_failures_are_not_quality_failures():
     from planner.llm.errors import RateLimited, UpstreamError, UpstreamTimeout
     from planner.evaluation.runner import is_infra_error
