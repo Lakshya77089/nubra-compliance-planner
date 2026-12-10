@@ -1,0 +1,31 @@
+{
+  "eval_run": "reports/eval_final",
+  "judge": "gemini-flash-lite",
+  "n": 22,
+  "faithfulness": 0.878,
+  "context_recall_answerable": 0.878,
+  "context_recall_all": 0.855,
+  "failed": 0,
+  "by_category": {
+    "allowed": {
+      "n": 6,
+      "faithfulness": 0.919,
+      "context_recall": 0.883
+    },
+    "amended": {
+      "n": 5,
+      "faithfulness": 0.885,
+      "context_recall": 0.7
+    },
+    "not_allowed": {
+      "n": 7,
+      "faithfulness": 0.819,
+      "context_recall": 1.0
+    },
+    "unsettled": {
+      "n": 4,
+      "faithfulness": 0.914,
+      "context_recall": 0.75
+    }
+  }
+}

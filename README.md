@@ -145,7 +145,23 @@ python scripts/judge_calibration.py sample reports/eval --n 30          # blind 
 
 **Judge.** `evaluation.judge_model` is a fixed chain, `[gemini-flash-lite, groq-gpt-oss-20b]`: a different provider and model family from the drafting models, so the system isn't graded by its own model. Keyword scoring is still computed for every key point, and the report shows judge-vs-keyword agreement. `scripts/judge_calibration.py` produces a blind sheet of about 30 key-point decisions (disagreements first) for a person to label, then reports judge and keyword agreement with the human, and Cohen's kappa. Without a configured key, the judge is skipped and keyword scoring is used.
 
-**Why not RAGAS as the main metric.** The brief defines hallucination per citation ("a citation that does not say what is claimed"); RAGAS faithfulness checks statements against the whole retrieved context, a weaker test. It also needs several judge calls per answer per metric. RAGAS's context recall is computed here exactly from the labels. Every run also writes `ragas.jsonl` (`user_input`, `response`, `retrieved_contexts`, `reference`), so the same answers can be re-scored with RAGAS without re-running the pipeline.
+**Why not RAGAS as the main metric.** The brief defines hallucination per citation ("a citation that does not say what is claimed"); RAGAS faithfulness checks statements against the whole retrieved context, a weaker test. It also needs several judge calls per answer per metric. RAGAS's context recall is computed here exactly from the labels. Every run also writes `ragas.jsonl` (`user_input`, `response`, `retrieved_contexts`, `reference`), so the same answers can be re-scored with RAGAS without re-running the pipeline. The response holds the answer's claims only: no quotes, which are copied from the contexts and would inflate faithfulness, and no open questions.
+
+**RAGAS as a second opinion** (`scripts/ragas_score.py`, RAGAS 0.4.4, optional and kept out of the service image):
+
+```bash
+pip install -r requirements-ragas.txt            # separate venv recommended (~580 MB)
+python scripts/ragas_score.py reports/eval_final --run 0   # -> reports/ragas_eval_final/report.md
+```
+
+Re-scoring the final eval (22 answers; judge `gemini-flash-lite`; 66 free judge calls; about 15 minutes):
+
+| RAGAS metric | Result | What it adds |
+|---|---|---|
+| Faithfulness | 0.88 (lowest 0.67) | Checks the *wording* of each step against the retrieved text. Our hallucination rate checks each *quote*. The lowest answers (s11, s12) apply rules to the scenario's own facts, such as a fee amount, which no document states. Rank correlation with our quality is about 0.2, so it measures something different. |
+| Context recall (answerable scenarios) | 0.88 | LLM-judged, and independent of our page labels. It flags the same failures: our three lowest-quality answers (s13, s18, s04) get 0.00, 0.00 and 0.50. Rank correlation with our quality is about 0.6. |
+
+One judge and one run, so treat differences of about ±0.05 as noise.
 
 ## Concurrency, failure and cost
 

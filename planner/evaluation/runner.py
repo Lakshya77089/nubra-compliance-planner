@@ -24,7 +24,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from planner.config import StepChoice, load_pipeline
-from planner.evaluation.scorer import JUDGE_SYSTEM, PageStore, Score, answer_text, judge_items, score_answer
+from planner.evaluation.scorer import JUDGE_SYSTEM, PageStore, Score, judge_items, score_answer
+from planner.evaluation.ragas_text import ragas_response
 from planner.evaluation.stats import bootstrap_ci, per_scenario_means
 from planner.llm.errors import BudgetExceeded, PlannerError
 from planner.llm.ledger import Ledger, RequestUsage
@@ -225,7 +226,7 @@ def write_report(summary: EvalSummary, results: list[dict], out_dir: str | Path,
                 rg.write(json.dumps({
                     "id": r["id"], "run": r.get("run", 0),
                     "user_input": sc.get("scenario", ""),
-                    "response": answer_text(r["response"]),
+                    "response": ragas_response(r["response"]),  # claims only: no quotes, no open questions
                     "retrieved_contexts": ctx,
                     "reference": " ".join(kp["text"] for kp in sc.get("key_points", [])),
                 }, ensure_ascii=False) + "\n")

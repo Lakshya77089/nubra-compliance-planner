@@ -1,0 +1,5 @@
+# Optional: only for scripts/ragas_score.py. Heavy (~580 MB: langchain, datasets, pandas,
+# scipy), so it is not part of the service image. A separate venv is recommended.
+ragas==0.4.4
+PyYAML==6.0.4
+pydantic==2.14.4
