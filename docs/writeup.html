@@ -6,21 +6,24 @@
 <style>
   @page { size: A4; margin: 10mm 12mm 9mm; }
   * { box-sizing: border-box; }
-  body { font: 8.5pt/1.32 "Segoe UI", system-ui, sans-serif; color: #1E2430; margin: 0; }
+  body { font: 9.6pt/1.45 "Segoe UI", system-ui, sans-serif; color: #1E2430; margin: 0; }
   h1 { font: 650 15pt/1.15 Georgia, serif; margin: 0 0 1.5mm; letter-spacing: -.01em; }
   .meta { color: #5A6274; margin: 0 0 3mm; font-size: 8.6pt; }
-  h2 { break-after: avoid; page-break-after: avoid; font: 650 10pt/1.2 Georgia, serif; margin: 2.4mm 0 .9mm; color: #2E2577; }
+  h2 { break-after: avoid; page-break-after: avoid; font: 650 11.5pt/1.2 Georgia, serif; margin: 4.5mm 0 1.4mm; color: #2E2577; }
+  h3 { font-size: 9pt; font-weight: 650; margin: 1.4mm 0 .5mm; color: #5A6274; text-transform: uppercase; letter-spacing: .03em; }
   p { margin: 0 0 1.2mm; }
   ul, ol { margin: 0 0 1.2mm; padding-left: 4.2mm; }
-  li { margin-bottom: .35mm; }
-  table { border-collapse: collapse; width: 100%; margin: .8mm 0 1.4mm; font-size: 7.9pt; }
+  li { margin-bottom: .6mm; }
+  table { border-collapse: collapse; width: 100%; margin: 1.2mm 0 1.8mm; font-size: 8.8pt; }
   th, td { border-bottom: .5pt solid #D9DCE3; padding: .55mm 1.4mm; text-align: left; vertical-align: top; }
   th { font-weight: 600; border-bottom: .8pt solid #8B92A3; }
   td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
-  code { font: 8.3pt Consolas, monospace; background: #F1F2F6; padding: 0 .6mm; border-radius: 1mm; }
+  code { font: 9pt Consolas, monospace; background: #F1F2F6; padding: 0 .6mm; border-radius: 1mm; }
   .todo { background: #FFF3C4; padding: 0 .8mm; }
   .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; }
   b { font-weight: 600; }
+  .k { font-weight: 600; color: #2E2577; }
+  .hl { background: #FFEFA8; font-weight: 650; padding: 0 .5mm; border-radius: .6mm; }
 </style>
 </head>
 <body>
@@ -29,90 +32,72 @@
 <p class="meta">Lakshya Sharma · AI Engineer Intern assignment, Nubra · repository: <a href="https://github.com/Lakshya77089/nubra-compliance-planner">github.com/Lakshya77089/nubra-compliance-planner</a> · runs with <code>docker compose up</code>, web UI at <code>localhost:8000</code></p>
 
 <h2>1. Pipeline, and how documents are prepared and found</h2>
-<p><b>Preparation (once, at image build).</b> The 16 files are checked against SHA-256 values in a hand-written registry (<code>config/documents.yaml</code>). The registry records each document's date, issuer, authority rank, whether it is in force, what superseded it (10&rarr;11, 13&rarr;14) and which clauses were amended (05/06 by the corrigendum 08; 01's dates by the glide path 02). I wrote this by hand because "which circular replaces which" is a legal judgement and there are only 16 files. PDFs are parsed page by page: repeated headers and footers are stripped, and so are the footnotes in 13/14 that hold repealed text. Word list numbering is rebuilt so a citation reads "Criterion 6" (DOCX has no pages). Text is cut into 1,203 chunks at clause boundaries, with a recursive splitter where there are no clause numbers and a size cap; no chunk crosses a page, so every chunk has exactly one citable page. Amendments are anchored by quotes on both sides, and a test checks every quote. Chunks go into LanceDB with bge-small embeddings and a BM25 index.</p>
-<p><b>Per request</b>, there are three LLM steps and two deterministic ones. Each LLM step's model is chosen by the optimizer.</p>
+<h3>Once, at build time</h3>
+<ul>
+  <li>A hand-written <span class="k">registry</span> records each file's SHA-256, date, issuer, rank, what was <span class="k">superseded</span> (10&rarr;11, 13&rarr;14) and which clauses were <span class="k">amended</span> (05/06 by 08, 01 by 02). With 16 files, a person decides precedence once.</li>
+  <li>PDFs are parsed per page, with headers, footers and repealed footnotes removed. Word numbering is rebuilt ("Criterion 6").</li>
+  <li>1,203 clause-level chunks, none crossing a page, so each has one citable page. Indexed in LanceDB (bge-small + BM25).</li>
+</ul>
+<h3>Per request</h3>
 <ol>
-  <li><b>analyze</b> (LLM): turns the scenario into actors, sub-questions and 4&ndash;8 search queries in the regulators' wording. Retrieval on the raw scenario missed sub-topics.</li>
-  <li><b>retrieve</b> (no LLM): vector + BM25 per query, fused with RRF. Superseded documents are penalised. Each query's best passage is guaranteed a slot, then a cross-encoder (jina-reranker-v1-turbo) reranks. Each chunk is indexed with a header of its document title, date and section. Passages from an amended clause automatically pull in the amending document. The result is packed into a 7k-token budget, and every passage is tagged with its document, date and in-force status.</li>
-  <li><b>draft</b> (LLM): writes the plan, not-allowed items and open questions as JSON. Each claim cites a <code>chunk_id</code> plus a verbatim quote. The code, not the model, fills in document and page, so page numbers can't be invented. The prompt states the precedence rule: newer beats older, regulation &gt; circular &gt; FAQ. Resolved conflicts are listed in <code>relied_on</code>.</li>
-  <li><b>verify</b> (deterministic, then an optional LLM judge): each quote must fuzzy-match the cited chunk at &ge;88. Citations to superseded documents are dropped. A judge then checks that each quote supports its claim. The optimizer can switch the judge off.</li>
-  <li><b>repair</b>: if most claims lost their citations, the plan is re-drafted once. Any claim still unsupported becomes an <i>open question</i> instead of a guess.</li>
+  <li><span class="k">analyze</span> (LLM): scenario &rarr; sub-questions and 4&ndash;8 search queries in the regulators' wording.</li>
+  <li><span class="k">retrieve</span>: vector + BM25 &rarr; RRF &rarr; superseded docs pushed down &rarr; best passage per query kept &rarr; jina reranker &rarr; amending text added &rarr; 7k tokens.</li>
+  <li><span class="k">draft</span> (LLM): plan, not allowed, open questions. Each claim cites a <code>chunk_id</code> + <span class="k">verbatim quote</span>; code fills in document and page, so the model can't invent a page.</li>
+  <li><span class="k">verify</span> (code): each quote must match its chunk (&ge; 88); citations to superseded documents are dropped.</li>
+  <li><span class="k">repair</span>: one re-draft; anything still unsupported becomes an <i>open question</i>, never a guess.</li>
 </ol>
 
-<h2>2. Model search, and the results it produced</h2>
-<p>All models are configured in <code>config/models.yaml</code> (OpenAI-compatible or Anthropic; price and RPM/TPM per model), so swapping models is a config change only. Exhaustive search is |models|<sup>3</sup> &times; 22 scenarios, which is too expensive. Instead, <code>optimize</code>:</p>
+<h2>2. Model search, and the results</h2>
 <ul>
-  <li>ranks models per step by estimated step cost (price is the only strength signal that works for an unseen model list);</li>
-  <li>scores the most expensive combination on a 6-scenario stratified screen;</li>
-  <li>runs <b>coordinate descent</b>: biggest cost share first, it tries each step's models from cheapest upward and keeps the first that holds quality &ge; bar + 0.03;</li>
-  <li>uses <b>successive halving</b> (6 &rarr; 12 &rarr; all scenarios) and picks the cheapest combination that meets the bar on the full set.</li>
+  <li>Models live in <code>config/models.yaml</code>; swapping one is a config change.</li>
+  <li>Search: rank models per step by price &rarr; strongest combination as baseline &rarr; <span class="k">coordinate descent</span> (keep the cheapest that holds the bar + 0.03) &rarr; <span class="k">successive halving</span> on 6 &rarr; 12 &rarr; 22 scenarios.</li>
+  <li>Money cap: every call reserves its worst-case cost from an <span class="k">optimizer ledger</span>, so <code>--budget-usd</code> can't be exceeded. A SQLite cache stops combinations paying twice.</li>
+  <li>Provider failures (503, timeout, 429) are not scored as quality; a trial losing &gt; 20% that way is <span class="k">incomplete</span>.</li>
+  <li>Quality = 0.8&middot;accuracy + 0.2&middot;(1 &minus; hallucination rate), over 22 scenarios: 6 allowed, 7 not allowed, 4 unsettled, 5 amended.</li>
 </ul>
-<p>Every call, judge included, is charged to an optimizer ledger that reserves the worst case before each call, so <code>--budget-usd</code> can't be exceeded. Step outputs are cached in SQLite, so combinations that share an upstream model don't pay twice.</p>
-<p><b>Quality</b> = 0.8&middot;accuracy + 0.2&middot;(1&minus;hallucination rate), where accuracy = 0.6&middot;key-point recall + 0.2&middot;citation recall + 0.2&middot;category check:</p>
-<ul>
-  <li>the category check confirms forbidden items appear under not-allowed, unsettled points under open questions, and superseded documents aren't cited;</li>
-  <li>a <b>hallucination</b> is a claim with no quote found on the cited page. This is re-checked against the full page text, independently of the pipeline's own verifier.</li>
-</ul>
-<p>The eval set has 22 scenarios: 6 allowed, 7 not allowed, 4 unsettled, 5 amended or replaced. Every expected page was machine-checked to contain its key point.</p>
 <table>
-  <tr><th>analyze / draft / verify</th><th>Stage</th><th class="n">n</th><th class="n">Quality</th><th class="n">Halluc.</th><th class="n">$/answer</th><th>Meets 0.8 bar</th></tr>
-  <tr><td>ultra / ultra / ultra</td><td>baseline</td><td class="n">6</td><td class="n">0.926</td><td class="n">0.00</td><td class="n">0.0138</td><td>yes</td></tr>
-  <tr><td>ultra / lfm-1.7b / ultra</td><td>screen</td><td class="n">6</td><td class="n">0.360</td><td class="n">1.00</td><td class="n">&ndash;</td><td>no: unusable JSON 6/6</td></tr>
-  <tr><td>ultra / lightning &middot; nano / ultra</td><td>screen</td><td class="n">6</td><td class="n">0.712 &middot; 0.784</td><td class="n">0.00</td><td class="n">0.0037&ndash;42</td><td>no</td></tr>
-  <tr><td>ultra / gemma-4-31b / ultra</td><td>screen</td><td class="n">6</td><td class="n">(0.865)</td><td class="n">0.00</td><td class="n">0.0039</td><td>incomplete: 3/6 provider 503s</td></tr>
-  <tr><td>ultra / groq gpt-oss-20b / ultra</td><td>screen</td><td class="n">6</td><td class="n">(0.940)</td><td class="n">0.00</td><td class="n">0.0034</td><td>incomplete: 4/6 over 8K TPM</td></tr>
-  <tr><td>ultra / super / ultra &middot; off</td><td>screen</td><td class="n">6</td><td class="n">0.952 &middot; 0.927</td><td class="n">0.04 &middot; 0.03</td><td class="n">0.0069 &middot; 53</td><td>yes</td></tr>
-  <tr><td>lfm-1.7b &middot; lightning / super / off</td><td>screen</td><td class="n">6</td><td class="n">0.360 &middot; 0.841</td><td class="n">1.00 &middot; 0.00</td><td class="n">&ndash; &middot; 0.0043</td><td>no &middot; yes</td></tr>
-  <tr><td>lightning / super / off</td><td>halving</td><td class="n">12</td><td class="n">0.903</td><td class="n">0.00</td><td class="n">0.0041</td><td>yes</td></tr>
-  <tr><td><b>lightning / super / off</b></td><td><b>final</b></td><td class="n">22</td><td class="n"><b>0.914</b></td><td class="n">0.03</td><td class="n"><b>0.0038</b></td><td><b>yes, selected</b></td></tr>
-  <tr><td>ultra / super / off</td><td>final</td><td class="n">22</td><td class="n">0.906</td><td class="n">0.02</td><td class="n">0.0055</td><td>yes</td></tr>
+  <tr><th>analyze / draft / verify</th><th>Stage</th><th class="n">n</th><th class="n">Quality</th><th class="n">$/answer</th><th>Result</th></tr>
+  <tr><td>ultra / ultra / ultra</td><td>baseline</td><td class="n">6</td><td class="n">0.926</td><td class="n">0.0138</td><td>passes, most expensive</td></tr>
+  <tr><td>ultra / lfm-1.7b / ultra</td><td>screen</td><td class="n">6</td><td class="n">0.360</td><td class="n">&ndash;</td><td>fails: unusable JSON</td></tr>
+  <tr><td>ultra / lightning &middot; nano / ultra</td><td>screen</td><td class="n">6</td><td class="n">0.712 &middot; 0.784</td><td class="n">~0.0040</td><td>fails the bar</td></tr>
+  <tr><td>ultra / gemma &middot; groq-oss / ultra</td><td>screen</td><td class="n">6</td><td class="n">&ndash;</td><td class="n">~0.0036</td><td>incomplete: 503s &middot; 8K TPM limit</td></tr>
+  <tr><td>ultra / super / off</td><td>screen</td><td class="n">6</td><td class="n">0.927</td><td class="n">0.0053</td><td>passes</td></tr>
+  <tr><td><b>lightning / super / off</b></td><td><b>final</b></td><td class="n">22</td><td class="n"><b>0.914</b></td><td class="n"><b>0.0038</b></td><td><b>selected</b></td></tr>
+  <tr><td>ultra / super / off</td><td>final</td><td class="n">22</td><td class="n">0.906</td><td class="n">0.0055</td><td>passes, costlier</td></tr>
 </table>
-<p>The run (<code>reports/optimize.csv</code>), on all 22 scenarios with 8 models from 3 providers (OpenRouter, Google AI Studio, Groq):</p>
-<ul>
-  <li><b>Search size:</b> 10 of 576 combinations, 15 evaluations, $0.42 of the $5 budget, 227 cache hits, 22 minutes.</li>
-  <li><b>Provider failures are not quality:</b> answers lost to 503s, timeouts or rate limits are left out; a trial losing &gt;20% is <i>incomplete</i> (bracketed), not failed. Bad JSON still counts (lfm-1.7b).</li>
-  <li><b>Fallbacks cross providers:</b> analyze lightning &rarr; gemma-4-31b, draft super &rarr; gemini-flash-lite, so one provider's outage can't take out a step. The judge (verify) is off: it adds cost without quality.</li>
-</ul>
-<p>Prices are <i>reference</i> paid prices (list prices for Google and Groq); free models bill $0, so every combination would otherwise tie.</p>
+<p>Run: 22 scenarios &middot; 8 models, 3 providers &middot; 10 of 576 combinations &middot; $0.42 of $5 &middot; 22 min (<code>reports/optimize.csv</code>). Fallbacks come from another provider (draft: super &rarr; gemini-flash-lite).</p>
 
 <h2>3. Cost per answer, before and after</h2>
-<p><b>Optimizer (22 scenarios):</b> $0.0138 &rarr; <b>$0.0038 per answer (&minus;72%)</b>, quality 0.914 on the full set (bar 0.8). <b>Full 22-scenario eval</b> (ultra everywhere vs lightning/super/super): $0.0155 &rarr; $0.0046, p50 72 s &rarr; 33 s, p95 198 s &rarr; 61 s, quality 0.921 &rarr; 0.942. One request uses about 7k input and 3k output tokens. Three changes drove the gain:</p>
 <ul>
-  <li><b>The draft step's model.</b> The draft is ~2.5k output tokens, about 80% of the cost. Moving it from the 550B model to nemotron-super cut both price and decode time (54 s &rarr; 24 s).</li>
-  <li><b>The analyze step.</b> It only needs keyword-quality queries, so moving it to the smallest model barely changed retrieval.</li>
-  <li><b>Retrieval</b> was rebuilt after profiling (below). Quality held despite the smaller models, helped by the retrieval fix in section 4; that run changed both at once, so their effects are not separated.</li>
+  <li><span class="hl">$0.0138 &rarr; $0.0038 per answer (&minus;72%)</span> at quality 0.914 (bar 0.8).</li>
+  <li>Biggest driver: the <b>draft</b> is ~80% of the cost; moving it from the 550B model to nemotron-super cut price and time (54 s &rarr; 24 s).</li>
+  <li><b>analyze</b> runs on the smallest model with no measurable loss. Latency: p50 72 &rarr; 33 s, p95 198 &rarr; 61 s.</li>
+  <li>Final eval (judge-graded, 3 runs): quality <span class="hl">0.885 [95% CI 0.83&ndash;0.94]</span>, hallucination 3.5%. <span class="k">RAGAS</span> second opinion: faithfulness 0.88, context recall 0.88.</li>
 </ul>
-<p><b>Retrieval, measured separately ($0):</b> <code>scripts/retrieval_bench.py</code> checks whether the labelled page (&plusmn;1) of each of 48 key points reaches the draft context, with no draft calls. Of 9 local setups, bigger embedding models scored <i>worse</i> (75&ndash;88%) and a 2&nbsp;GB reranker matched the best but took 21&nbsp;s; chunk headers + jina-turbo raised it from 91.7% to <b>97.9%</b> and was faster (1.56 &rarr; 1.24&nbsp;s). Full eval, same models: quality 0.939 &rarr; <b>0.967</b>, key-point recall 0.896 &rarr; 0.977, $0.0042 &rarr; $0.0040, p95 74 &rarr; 52&nbsp;s.</p>
-<p><b>Final (judge-graded, 3 runs, 95% CI):</b> quality <b>0.885 [0.83, 0.94]</b>, hallucination 3.5%, context recall 95%; 27 drafting vs 2 retrieval misses. Earlier figures: keyword-scored single runs. <b>RAGAS</b> re-score (<code>scripts/ragas_score.py</code>): faithfulness 0.88, context recall 0.88; recall flags our three weakest answers, and faithfulness checks step wording, which our quote-based rate does not.</p>
 
 <h2>4. A wrong answer it produced, how I caught it, what changed</h2>
-<p><b>The documents covered it, but the answer said they didn't.</b> Asked about clients running their own Python strategies, the first real answer listed "what is the orders-per-second threshold?" as an <i>open question</i>. NSE circular 11 (p.42) sets it at 10 orders per second. The answer also had no 2FA step. The baseline eval showed the same gap: scenario s01 missed its <code>auth</code> and <code>principal</code> key points (accuracy 0.72). I traced it in the retrieval logs: a broad scenario-level rerank had filled all 12 context slots with static-IP and API passages, so sub-topics never reached the model. <b>Fix:</b> each analyze query now gets its own best passage before the rerank fills the rest. The threshold, 2FA and principal passages then appear, and s01 scores 1.00. Over all 22 scenarios, key-point recall went from 0.864 to 0.928. That run also used the faster models, so the two effects are not separated.</p>
-<p><b>Invented quotes</b> are the more common failure. Across two full eval runs the verifier dropped 31 citations whose quote did not exist in the cited chunk. Claims left without a source were moved to open questions, which is why the measured hallucination rate is 0.00. The same logs show the opposite risk: the LLM judge rejected ~70 citations per run, many of them correct. A typical case: a claim bundling three requirements, with a quote supporting only one. This is why the judge is an <i>optional</i> step the optimizer can switch off, and it is the first thing I would fix next.</p>
+<ul>
+  <li><b>Wrong:</b> for clients running their own Python strategies, it called the 10-orders/sec threshold an open question and skipped 2FA, though NSE circular 11 (p.42) states it.</li>
+  <li><b>Caught:</b> eval scenario s01 missed those key points (accuracy 0.72). Retrieval logs showed one broad rerank had filled all 12 slots with static-IP passages.</li>
+  <li><b>Changed:</b> <span class="k">each search query keeps its own best passage</span>. s01 &rarr; 1.00; key-point recall over 22 scenarios 0.864 &rarr; 0.928.</li>
+  <li>Also: the verifier dropped <span class="hl">31 invented quotes</span>. The LLM judge was too strict (~70 correct citations rejected per run), so it is off.</li>
+</ul>
 
 <h2>5. What broke under parallel load or provider failure, and the fixes</h2>
 <ul>
-  <li><b>Free models throttled by their upstream provider.</b> Two Gemma endpoints returned 429 "rate-limited upstream" from a shared pool, regardless of our key. <b>Fix:</b> a per-step fallback chain (primary &rarr; next-stronger &rarr; cheaper), retries with jittered backoff that honours <code>Retry-After</code>, and those models removed from the default config.</li>
-  <li><b>Daily quota exhausted.</b> The 50-requests-per-day free quota ran out mid-optimization. <b>Fix:</b> the gateway now holds several comma-separated keys, rotates between them, and benches a key until the provider's <code>X-RateLimit-Reset</code> time (an hour on 401). It treats this as retryable on the next key before falling back to another model. The optimizer was stopped so that error runs weren't recorded as model quality. Its cache keeps completed work, so a rerun resumes.</li>
-  <li><b>Truncated JSON.</b> Both large models produced cut-off JSON at <code>max_tokens</code> on long drafts, and one model spent its output budget on hidden reasoning. <b>Fix:</b> <code>finish_reason=length</code> is detected and the repair retry asks for a shorter answer, not a JSON fix. Reasoning is disabled per model through config <code>extra_body</code>.</li>
-  <li><b>CPU-bound retrieval under concurrency.</b> Profiling showed 24 of 97 s in retrieval: an evidence check ran ~90 cross-encoder passes at ~0.2 s each, and several requests competed for the same cores. <b>Fix:</b> the check now uses chunk embeddings held in memory, the reranker reads 16 &times; 400 chars, models load at startup, and repeat scenarios hit an LRU answer cache. Retrieval went from 24 s to ~3&ndash;5 s, and a full request from 97 s to ~30 s.</li>
-  <li><b>25 parallel requests against the Docker service.</b> On the first run, 12 of 25 succeeded. The other 13 failed with 429 from <i>our own</i> limiter, not from the provider: the configured RPM was never exceeded, and the metrics showed it was a cascade.
-    <ul>
-      <li>25 analyze calls arrived at once on lightning (16 RPM). After only 20 s of waiting they fell back to super.</li>
-      <li>That used up super's per-minute budget, and super is the draft step's primary model.</li>
-      <li>Every draft then timed out on super, spilled onto ultra, saturated it too, and failed.</li>
-    </ul>
-    <b>Fix:</b> a call now queues for up to 120 s (configurable) before falling back, so one step's overflow can't starve another step. Second run: <b>25/25 succeeded</b>, p50 83 s and p95 94 s, all on the selected models. Summed per-request costs exactly equal the ledger increase ($0.095577). 8 upstream 429s were absorbed by key rotation. Separately, unit tests prove spend never exceeds the budget under 50 parallel requests, with the extras getting a clean 402. <b>Scale-out:</b> with <code>REDIS_URL</code> set, limiters, budget ledger and key benching are shared in Redis (atomic Lua); 3 replicas behind nginx served 25/25, each model peaking at exactly its 16 RPM limit.</li>
-</ul></li>
+  <li><b>25 parallel requests: only 12 succeeded.</b> Our own limiter caused a cascade: analyze overflow fell back to the draft model after 20 s, used up its RPM, and drafts timed out. <b>Fix:</b> a call waits up to 120 s for its own model before falling back &rarr; <span class="hl">25/25</span>, costs match the ledger to the cent.</li>
+  <li><b>Daily quota ran out mid-optimize.</b> <b>Fix:</b> key rotation; an exhausted key is parked until <code>X-RateLimit-Reset</code>.</li>
+  <li><b>Truncated JSON.</b> <b>Fix:</b> detect <code>finish_reason=length</code> and ask for a shorter answer; reasoning off per model.</li>
+  <li><b>Slow retrieval (24 of 97 s).</b> <b>Fix:</b> embeddings in memory, a lighter rerank &rarr; ~30 s per request.</li>
+  <li><b>Scale-out:</b> with Redis, limits and budget are shared; 3 replicas served 25/25, each model at exactly its 16 RPM.</li>
 </ul>
 
 <h2>6. What I would do next with another week</h2>
 <ul>
-  <li>Split compound claims before judging, so correct steps stop turning into open questions; finish the human calibration sheet.</li>
-  <li>Make the optimizer latency-aware (a p95 cap), and stream draft tokens to the UI so steps appear while the draft is still being written.</li>
-  <li>Autoscale replicas on queue depth, and load-test the Redis setup at 100+ parallel requests with paid limits.</li>
-  <li>Split the draft step into parallel per-topic calls to cut p95; use RAGAS faithfulness to keep step wording close to its quote.</li>
-  <li>Grow the eval set to ~60 scenarios with a second annotator, and get a lawyer to review the answers to the amended scenarios.</li>
+  <li>Split compound claims so the stricter judge can be switched back on.</li>
+  <li>Latency-aware optimizer (p95 cap) and streamed draft output.</li>
+  <li>Grow the eval set to ~60 scenarios with a second annotator; lawyer review of the amended cases.</li>
 </ul>
-<p class="meta">An engineering exercise, not legal advice.</p>
+<p class="meta">Details: README.md and docs/DESIGN.md. An engineering exercise, not legal advice.</p>
 </body>
 </html>
