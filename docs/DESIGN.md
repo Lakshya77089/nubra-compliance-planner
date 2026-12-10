@@ -454,4 +454,4 @@ Errors are always `{"error": {"type", "message"}}`:
 | `scripts/loadtest.py`, `scripts/limiter_proof.py` | Real parallel load; multi-process limits against real Redis |
 | `scripts/retrieval_bench.py` | Retrieval quality and latency per setup, no draft LLM calls |
 
-88 server tests + 8 client tests. All run offline with the `fake` adapter (and fakeredis); CI runs them on every push.
+102 server tests + 8 client tests. All run offline with the `fake` adapter (and fakeredis); CI runs them on every push.

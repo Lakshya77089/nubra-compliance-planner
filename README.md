@@ -78,11 +78,12 @@ models:
     json_mode: false               # send response_format=json_object (OpenAI-compatible only)
     max_output_tokens: null        # provider ceiling
     send_temperature: true         # set false for models that reject sampling params
+    reasoning_tokens: 0            # extra output tokens for models that think before answering
     extra_body: {}                 # merged into the request body, e.g. {output_config: {effort: low}}
 ```
 
 Configurations provided:
-- **`config/models.yaml`:** OpenRouter free models, used during development. Needs `OPENROUTER_API_KEY`. Free models bill $0, so the file uses *reference* prices to keep the cost search meaningful. Replace them with real prices.
+- **`config/models.yaml`:** the development set: OpenRouter free models (`OPENROUTER_API_KEY`), Google AI Studio's Gemini Flash-Lite and Gemma 4 (`GEMINI_API_KEY`) and Groq's gpt-oss-20b (`GROQ_API_KEY`). A model whose key variable is unset is skipped by `optimize` and by fallback chains, so any subset of keys works. Free models bill $0, so the file uses *reference* prices to keep the cost search meaningful. Replace them with real prices.
 - **`config/models.example.yaml`:** OpenAI, Anthropic and local Ollama entries. Select it with `MODELS_CONFIG=config/models.example.yaml`.
 
 `config/selected.yaml`, written by `optimize`, holds the model chain for each step: a primary model plus fallbacks. Until you run `optimize`, every step uses the cheapest configured model, so the service always starts. Model ids in `selected.yaml` that are no longer configured are ignored.
@@ -124,7 +125,7 @@ python scripts/compare_evals.py reports/eval_before reports/eval_after   # paire
 python scripts/judge_calibration.py sample reports/eval --n 30          # blind labelling sheet; then: ... score
 ```
 
-`eval/scenarios.jsonl` has 22 scenarios: 6 allowed, 7 not allowed, 4 unsettled by the documents, and 5 where an older document was amended or replaced. Each scenario lists the key points a correct answer must contain, keyword groups for checking them, and the expected source documents and pages. Every expected page was checked to contain its key point's wording.
+`eval/scenarios.jsonl` has 22 scenarios: 6 allowed, 7 not allowed, 4 unsettled by the documents, and 5 where an older document was amended or replaced. Each scenario lists the key points a correct answer must contain, keyword groups for checking them, and the expected source documents and pages. Every expected page was checked to contain its key point's wording. Two unsettled scenarios (s14: crypto on an overseas exchange; s16: a per-algo registration fee) have no expected citation on purpose: the documents are silent, so a correct answer puts the point under open questions instead of citing anything.
 
 | Metric | How it is measured |
 |---|---|
