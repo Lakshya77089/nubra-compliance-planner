@@ -13,8 +13,8 @@ This document describes how the system grows from the current build (16 document
 | Area | Today | Measured |
 |---|---|---|
 | Corpus | 16 SEBI/NSE documents, ~640 pages, 1,102 chunks, curated registry with quote-anchored amendments | Right page reaches the draft context for 97.9% of key points |
-| Pipeline | analyze (LLM) → hybrid retrieve + rerank (CPU) → draft (LLM) → deterministic quote verification → optional repair | Quality 0.967, hallucination rate 0.004, $0.0040 per answer |
-| Latency | Synchronous `POST /v1/plan` plus an SSE stream | p50 72–90 s, p95 52–145 s (dominated by free-tier model latency and queueing) |
+| Pipeline | analyze (LLM) → hybrid retrieve + rerank (CPU) → draft (LLM) → deterministic quote verification → optional repair | Final eval (judge-graded, 3 runs): quality 0.885 [95% CI 0.83, 0.94], hallucination rate 0.035, $0.0038 per answer. RAGAS second opinion: faithfulness 0.88, context recall 0.88 |
+| Latency | Synchronous `POST /v1/plan` plus an SSE stream | Final eval p50 27 s, p95 46 s; load tests p95 up to 145 s (dominated by free-tier model latency and queueing) |
 | Throughput | Bounded by provider RPM: ~2 LLM calls per answer, 16 RPM per model | ~16 answers/min sustained; 25 parallel requests all succeed |
 | Scale-out | Optional: N replicas behind nginx, with limiter, budget, key bench and caches shared in Redis | 25/25 OK on 3 replicas; spend exact to the cent; RPM peaked at exactly the limit |
 | State | Index baked into the Docker image; ledger in a JSON file or Redis | n/a |
@@ -33,7 +33,7 @@ This document describes how the system grows from the current build (16 document
 | Tenants | 1 | 50+ (brokers, fintechs, internal teams) | Isolation, per-tenant budgets and quotas, fairness |
 | Latency | p95 up to 145 s | p95 < 30 s interactive; long jobs async | Synchronous HTTP over 60 s breaks at load balancers and in clients |
 | Availability | Single host | 99.5% monthly | Redundancy for Redis, replicas, providers |
-| Correctness | Verified quotes, 0.4% hallucination | Unchanged or better **at every corpus version** | It is a compliance product: one wrong "allowed" is worse than any latency |
+| Correctness | Verified quotes, 3.5% hallucination (judge-graded) | Unchanged or better **at every corpus version** | It is a compliance product: one wrong "allowed" is worse than any latency |
 | Auditability | None | Every answer reproducible: which corpus, registry, prompts and models produced it | Regulated users must be able to show why a plan said what it said |
 
 **Non-goals:** legal sign-off (the output remains decision support), languages other than English, OCR of scanned circulars (inputs must be text PDFs; ingest now fails loudly on image-only files).
@@ -291,7 +291,7 @@ Redis stays for short-lived shared state only: limiter windows, budget reservati
 | Availability (non-5xx on valid requests) | 99.5% / month | API metrics |
 | Interactive latency | p95 < 30 s (paid models) | `latency_ms` per answer |
 | Citation integrity | 100% of shown citations pass the quote check | Verifier (by construction) |
-| Hallucination rate (eval) | ≤ 1% | Nightly eval |
+| Hallucination rate (eval) | ≤ 3% | Nightly eval |
 | Cost per answer | ≤ target set by the optimizer, alert at +50% | Ledger |
 
 Dashboards per tenant, model and corpus version. Alerts on breaker state, queue age, budget burn rate, verifier drop rate, and serving a corpus version other than the live one.

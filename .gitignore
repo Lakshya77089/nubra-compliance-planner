@@ -15,3 +15,7 @@ data/ledger.json
 data/bench/
 /Compliance Planner - Documents-*/
 data/parse_cache/
+
+# Python package build output (pip install ./client)
+client/build/
+*.egg-info/
