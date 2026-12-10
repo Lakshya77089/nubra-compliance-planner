@@ -1,8 +1,15 @@
-baseline   n= 6 q=0.735 halluc=0.00 $0.01532/ans errors=1 {'analyze': 'nemotron-ultra', 'draft': 'nemotron-ultra', 'verify': 'nemotron-ultra'}
-screen     n= 6 q=0.786 halluc=0.00 $0.00398/ans errors=0 {'analyze': 'nemotron-ultra', 'draft': 'nemotron-lightning', 'verify': 'nemotron-ultra'}
-screen     n= 6 q=0.832 halluc=0.02 $0.00704/ans errors=0 {'analyze': 'nemotron-ultra', 'draft': 'nemotron-super', 'verify': 'nemotron-ultra'}
-screen     n= 6 q=0.842 halluc=0.00 $0.00553/ans errors=0 {'analyze': 'nemotron-ultra', 'draft': 'nemotron-super', 'verify': None}
-screen     n= 6 q=0.841 halluc=0.00 $0.00396/ans errors=0 {'analyze': 'nemotron-lightning', 'draft': 'nemotron-super', 'verify': None}
-halving    n=10 q=0.894 halluc=0.00 $0.00377/ans errors=0 {'analyze': 'nemotron-lightning', 'draft': 'nemotron-super', 'verify': None}
-halving    n=10 q=0.900 halluc=0.00 $0.00534/ans errors=0 {'analyze': 'nemotron-ultra', 'draft': 'nemotron-super', 'verify': None}
-halving    n=10 q=0.872 halluc=0.01 $0.00684/ans errors=0 {'analyze': 'nemotron-ultra', 'draft': 'nemotron-super', 'verify': 'nemotron-ultra'}
+baseline   n= 6 q=0.926 halluc=0.00 $0.01377/ans errors=0 (provider 0) {'analyze': 'nemotron-ultra', 'draft': 'nemotron-ultra', 'verify': 'nemotron-ultra'}
+screen     n= 6 q=0.360 halluc=1.00 $0.00000/ans errors=6 (provider 0) {'analyze': 'nemotron-ultra', 'draft': 'lfm-1.7b', 'verify': 'nemotron-ultra'}
+screen     n= 6 q=0.712 halluc=0.00 $0.00370/ans errors=1 (provider 0) {'analyze': 'nemotron-ultra', 'draft': 'nemotron-lightning', 'verify': 'nemotron-ultra'}
+screen     n= 6 q=0.784 halluc=0.00 $0.00418/ans errors=0 (provider 0) {'analyze': 'nemotron-ultra', 'draft': 'nemotron-nano', 'verify': 'nemotron-ultra'}
+screen     n= 6 q=0.865 halluc=0.00 $0.00387/ans errors=3 (provider 3) INCOMPLETE {'analyze': 'nemotron-ultra', 'draft': 'gemma-4-31b', 'verify': 'nemotron-ultra'}
+screen     n= 6 q=0.940 halluc=0.00 $0.00343/ans errors=4 (provider 4) INCOMPLETE {'analyze': 'nemotron-ultra', 'draft': 'groq-gpt-oss-20b', 'verify': 'nemotron-ultra'}
+screen     n= 6 q=0.952 halluc=0.04 $0.00690/ans errors=0 (provider 0) {'analyze': 'nemotron-ultra', 'draft': 'nemotron-super', 'verify': 'nemotron-ultra'}
+screen     n= 6 q=0.927 halluc=0.03 $0.00529/ans errors=0 (provider 0) {'analyze': 'nemotron-ultra', 'draft': 'nemotron-super', 'verify': None}
+screen     n= 6 q=0.360 halluc=1.00 $0.00000/ans errors=6 (provider 0) {'analyze': 'lfm-1.7b', 'draft': 'nemotron-super', 'verify': None}
+screen     n= 6 q=0.841 halluc=0.00 $0.00430/ans errors=0 (provider 0) {'analyze': 'nemotron-lightning', 'draft': 'nemotron-super', 'verify': None}
+halving    n=12 q=0.903 halluc=0.00 $0.00406/ans errors=0 (provider 0) {'analyze': 'nemotron-lightning', 'draft': 'nemotron-super', 'verify': None}
+halving    n=12 q=0.950 halluc=0.01 $0.00534/ans errors=0 (provider 0) {'analyze': 'nemotron-ultra', 'draft': 'nemotron-super', 'verify': None}
+halving    n=12 q=0.949 halluc=0.02 $0.00703/ans errors=0 (provider 0) {'analyze': 'nemotron-ultra', 'draft': 'nemotron-super', 'verify': 'nemotron-ultra'}
+final      n=22 q=0.914 halluc=0.03 $0.00384/ans errors=0 (provider 0) {'analyze': 'nemotron-lightning', 'draft': 'nemotron-super', 'verify': None}
+final      n=22 q=0.906 halluc=0.02 $0.00548/ans errors=0 (provider 0) {'analyze': 'nemotron-ultra', 'draft': 'nemotron-super', 'verify': None}

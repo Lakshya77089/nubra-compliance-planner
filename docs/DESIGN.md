@@ -198,7 +198,7 @@ All runs use OpenRouter free models with reference prices (see `config/models.ya
 | What | Result |
 |---|---|
 | Full eval, strongest model on every step | quality 0.921, $0.0155/answer, p50 72 s, p95 198 s |
-| Optimizer pick (10-scenario subset) | quality 0.894, **$0.0038/answer (−75%)**; 5 of 36 combinations tried, $0.074 spent |
+| Optimizer pick (all 22 scenarios, 8 models, 3 providers) | quality 0.914, **$0.0038/answer (−72%)**; 10 of 576 combinations tried, $0.42 spent, 22 min |
 | Full eval, selected models, old retrieval | quality 0.939, accuracy 0.926, key-point recall 0.896, hallucination 0.005, $0.0042, p95 74 s |
 | Full eval, selected models, **new retrieval** | quality **0.967**, accuracy 0.960, key-point recall **0.977**, hallucination 0.004, $0.0040, p95 52 s |
 | Retrieval benchmark (right page in context) | 91.7% → **97.9%** (47 of 48 key points), 1.56 s → 1.24 s |
@@ -368,7 +368,7 @@ Search space: `models^steps` (for example 3 models × 3 steps with verify option
 6. **Cache:** a SQLite response cache keyed by (step, model, prompt hash) lets combinations share identical calls.
 7. **Output:** `optimize.csv` (every combination: quality, accuracy, recall, hallucination rate, cost per answer, p50/p95, errors, meets bar, spend) and `selected.yaml` (model + 2 fallbacks per step: the next stronger models first, to keep quality, then cheaper ones).
 
-Our run: 5 of 36 combinations tried, $0.074 spent, quality 0.894, **$0.0038 per answer, −75%** vs the strongest model on every step.
+Our run (22 scenarios, 8 models from OpenRouter, Google AI Studio and Groq): 10 of 576 combinations tried, $0.42 spent, quality 0.914, **$0.0038 per answer, −72%** vs the strongest model on every step. Provider failures are not scored as quality: a trial losing >20% of its answers to 503s, timeouts or rate limits is *incomplete* (Gemma, Groq in this run). The first fallback of each step comes from another provider.
 
 ### 3.11 Scoring (`evaluation/scorer.py`)
 

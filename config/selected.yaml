@@ -1,24 +1,24 @@
-generated: '2026-12-08'
+generated: '2026-12-11'
 min_quality: 0.8
 met_quality_bar: true
-quality: 0.8941333333333332
-evaluated_on: 10
-optimizer_spend_usd: 0.073683
-combinations_tried: 5
-search_space: 36
-cache_hits: 109
-duration_s: 269
+quality: 0.9136969696969697
+evaluated_on: 22
+optimizer_spend_usd: 0.423181
+combinations_tried: 10
+search_space: 576
+cache_hits: 227
+duration_s: 1343
 steps:
   analyze:
     model: nemotron-lightning
     fallbacks:
-    - nemotron-super
-    - nemotron-ultra
+    - gemma-4-31b
+    - nemotron-nano
   draft:
     model: nemotron-super
     fallbacks:
+    - gemini-flash-lite
     - nemotron-ultra
-    - nemotron-lightning
   verify:
     model: null
     fallbacks: []

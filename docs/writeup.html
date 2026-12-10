@@ -56,34 +56,34 @@
 <p>The eval set has 22 scenarios: 6 allowed, 7 not allowed, 4 unsettled, 5 amended or replaced. Every expected page was machine-checked to contain its key point.</p>
 <table>
   <tr><th>analyze / draft / verify</th><th>Stage</th><th class="n">n</th><th class="n">Quality</th><th class="n">Halluc.</th><th class="n">$/answer</th><th>Meets 0.8 bar</th></tr>
-  <tr><td>ultra / ultra / ultra</td><td>baseline</td><td class="n">6</td><td class="n">0.735</td><td class="n">0.00</td><td class="n">0.0153</td><td>no (1 request failed)</td></tr>
-  <tr><td>ultra / lightning / ultra</td><td>screen</td><td class="n">6</td><td class="n">0.786</td><td class="n">0.00</td><td class="n">0.0040</td><td>no</td></tr>
-  <tr><td>ultra / super / ultra</td><td>screen</td><td class="n">6</td><td class="n">0.832</td><td class="n">0.02</td><td class="n">0.0070</td><td>yes</td></tr>
-  <tr><td>ultra / super / off</td><td>screen</td><td class="n">6</td><td class="n">0.842</td><td class="n">0.00</td><td class="n">0.0055</td><td>yes</td></tr>
-  <tr><td>lightning / super / off</td><td>screen</td><td class="n">6</td><td class="n">0.841</td><td class="n">0.00</td><td class="n">0.0040</td><td>yes</td></tr>
-  <tr><td><b>lightning / super / off</b></td><td><b>halving</b></td><td class="n">10</td><td class="n"><b>0.894</b></td><td class="n">0.00</td><td class="n"><b>0.0038</b></td><td><b>yes, selected</b></td></tr>
-  <tr><td>ultra / super / off</td><td>halving</td><td class="n">10</td><td class="n">0.900</td><td class="n">0.00</td><td class="n">0.0053</td><td>yes</td></tr>
-  <tr><td>ultra / super / ultra</td><td>halving</td><td class="n">10</td><td class="n">0.872</td><td class="n">0.01</td><td class="n">0.0068</td><td>yes</td></tr>
+  <tr><td>ultra / ultra / ultra</td><td>baseline</td><td class="n">6</td><td class="n">0.926</td><td class="n">0.00</td><td class="n">0.0138</td><td>yes</td></tr>
+  <tr><td>ultra / lfm-1.7b / ultra</td><td>screen</td><td class="n">6</td><td class="n">0.360</td><td class="n">1.00</td><td class="n">&ndash;</td><td>no: unusable JSON 6/6</td></tr>
+  <tr><td>ultra / lightning &middot; nano / ultra</td><td>screen</td><td class="n">6</td><td class="n">0.712 &middot; 0.784</td><td class="n">0.00</td><td class="n">0.0037&ndash;42</td><td>no</td></tr>
+  <tr><td>ultra / gemma-4-31b / ultra</td><td>screen</td><td class="n">6</td><td class="n">(0.865)</td><td class="n">0.00</td><td class="n">0.0039</td><td>incomplete: 3/6 provider 503s</td></tr>
+  <tr><td>ultra / groq gpt-oss-20b / ultra</td><td>screen</td><td class="n">6</td><td class="n">(0.940)</td><td class="n">0.00</td><td class="n">0.0034</td><td>incomplete: 4/6 over 8K TPM</td></tr>
+  <tr><td>ultra / super / ultra &middot; off</td><td>screen</td><td class="n">6</td><td class="n">0.952 &middot; 0.927</td><td class="n">0.04 &middot; 0.03</td><td class="n">0.0069 &middot; 53</td><td>yes</td></tr>
+  <tr><td>lfm-1.7b &middot; lightning / super / off</td><td>screen</td><td class="n">6</td><td class="n">0.360 &middot; 0.841</td><td class="n">1.00 &middot; 0.00</td><td class="n">&ndash; &middot; 0.0043</td><td>no &middot; yes</td></tr>
+  <tr><td>lightning / super / off</td><td>halving</td><td class="n">12</td><td class="n">0.903</td><td class="n">0.00</td><td class="n">0.0041</td><td>yes</td></tr>
+  <tr><td><b>lightning / super / off</b></td><td><b>final</b></td><td class="n">22</td><td class="n"><b>0.914</b></td><td class="n">0.03</td><td class="n"><b>0.0038</b></td><td><b>yes, selected</b></td></tr>
+  <tr><td>ultra / super / off</td><td>final</td><td class="n">22</td><td class="n">0.906</td><td class="n">0.02</td><td class="n">0.0055</td><td>yes</td></tr>
 </table>
-<p>The run (<code>reports/optimize.csv</code>):</p>
+<p>The run (<code>reports/optimize.csv</code>), on all 22 scenarios with 8 models from 3 providers (OpenRouter, Google AI Studio, Groq):</p>
 <ul>
-  <li><b>Search size:</b> it tried 5 of the 36 combinations, using 8 evaluations, $0.074 of its $5 budget, 109 cache hits and 4.5 minutes.</li>
-  <li><b>Scope:</b> it ran on a 10-scenario subset covering all four categories, with 3 models, because the free tier allows only 50 requests per account per day. The full set is the same command.</li>
-  <li><b>The judge:</b> switching it off <i>raised</i> quality, so it is off in the selected setup.</li>
-  <li><b>Latency:</b> the cache distorts latency here, so the latency figures in section 3 come from full 22-scenario evals instead.</li>
+  <li><b>Search size:</b> 10 of 576 combinations, 15 evaluations, $0.42 of the $5 budget, 227 cache hits, 22 minutes.</li>
+  <li><b>Provider failures are not quality:</b> answers lost to 503s, timeouts or rate limits are left out; a trial losing &gt;20% is <i>incomplete</i> (bracketed), not failed. Bad JSON still counts (lfm-1.7b).</li>
+  <li><b>Fallbacks cross providers:</b> analyze lightning &rarr; gemma-4-31b, draft super &rarr; gemini-flash-lite, so one provider's outage can't take out a step. The judge (verify) is off: it adds cost without quality.</li>
 </ul>
-<p>Prices are <i>reference</i> prices of comparable paid models. The OpenRouter free models bill $0, so without them every combination would tie on cost.</p>
+<p>Prices are <i>reference</i> paid prices (list prices for Google and Groq); free models bill $0, so every combination would otherwise tie.</p>
 
 <h2>3. Cost per answer, before and after</h2>
-<p><b>Optimizer:</b> $0.0153 &rarr; <b>$0.0038 per answer (&minus;75%)</b>, with quality 0.735 &rarr; 0.894. <b>Full 22-scenario eval</b> (ultra everywhere vs lightning/super/super): $0.0155 &rarr; $0.0046, p50 72 s &rarr; 33 s, p95 198 s &rarr; 61 s, quality 0.921 &rarr; 0.942. One request uses about 7k input and 3k output tokens. Three changes drove the gain:</p>
+<p><b>Optimizer (22 scenarios):</b> $0.0138 &rarr; <b>$0.0038 per answer (&minus;72%)</b>, quality 0.914 on the full set (bar 0.8). <b>Full 22-scenario eval</b> (ultra everywhere vs lightning/super/super): $0.0155 &rarr; $0.0046, p50 72 s &rarr; 33 s, p95 198 s &rarr; 61 s, quality 0.921 &rarr; 0.942. One request uses about 7k input and 3k output tokens. Three changes drove the gain:</p>
 <ul>
   <li><b>The draft step's model.</b> The draft is ~2.5k output tokens, about 80% of the cost. Moving it from the 550B model to nemotron-super cut both price and decode time (54 s &rarr; 24 s).</li>
   <li><b>The analyze step.</b> It only needs keyword-quality queries, so moving it to the smallest model barely changed retrieval.</li>
   <li><b>Retrieval</b> was rebuilt after profiling (below). Quality held despite the smaller models, helped by the retrieval fix in section 4; that run changed both at once, so their effects are not separated.</li>
 </ul>
 <p><b>Retrieval, measured separately ($0):</b> <code>scripts/retrieval_bench.py</code> checks whether the labelled page (&plusmn;1) of each of 48 key points reaches the draft context, with no draft calls. Of 9 local setups, bigger embedding models scored <i>worse</i> (75&ndash;88%) and a 2&nbsp;GB reranker matched the best but took 21&nbsp;s; chunk headers + jina-turbo raised it from 91.7% to <b>97.9%</b> and was faster (1.56 &rarr; 1.24&nbsp;s). Full eval, same models: quality 0.939 &rarr; <b>0.967</b>, key-point recall 0.896 &rarr; 0.977, $0.0042 &rarr; $0.0040, p95 74 &rarr; 52&nbsp;s.</p>
-<p><b>Final (judge-graded, 3 runs, 95% CI):</b> quality <b>0.885 [0.83, 0.94]</b>, hallucination 3.5%, context recall 95%; 27 drafting vs 2 retrieval misses. Earlier figures: keyword-scored single runs.</p>
-<p>The <b>judge</b> is the third saving: off, it costs nothing and quality rises, because the over-strict judge was turning correct claims into open questions (section 4).</p>
+<p><b>Final (judge-graded, 3 runs, 95% CI):</b> quality <b>0.885 [0.83, 0.94]</b>, hallucination 3.5%, context recall 95%; 27 drafting vs 2 retrieval misses. Earlier figures: keyword-scored single runs. <b>RAGAS</b> re-score (<code>scripts/ragas_score.py</code>): faithfulness 0.88, context recall 0.88; recall flags our three weakest answers, and faithfulness checks step wording, which our quote-based rate does not.</p>
 
 <h2>4. A wrong answer it produced, how I caught it, what changed</h2>
 <p><b>The documents covered it, but the answer said they didn't.</b> Asked about clients running their own Python strategies, the first real answer listed "what is the orders-per-second threshold?" as an <i>open question</i>. NSE circular 11 (p.42) sets it at 10 orders per second. The answer also had no 2FA step. The baseline eval showed the same gap: scenario s01 missed its <code>auth</code> and <code>principal</code> key points (accuracy 0.72). I traced it in the retrieval logs: a broad scenario-level rerank had filled all 12 context slots with static-IP and API passages, so sub-topics never reached the model. <b>Fix:</b> each analyze query now gets its own best passage before the rerank fills the rest. The threshold, 2FA and principal passages then appear, and s01 scores 1.00. Over all 22 scenarios, key-point recall went from 0.864 to 0.928. That run also used the faster models, so the two effects are not separated.</p>
@@ -107,10 +107,10 @@
 
 <h2>6. What I would do next with another week</h2>
 <ul>
-  <li>Split compound claims before judging, and calibrate the judge against human-labelled pairs, so correct steps stop turning into open questions.</li>
+  <li>Split compound claims before judging, so correct steps stop turning into open questions; finish the human calibration sheet.</li>
   <li>Make the optimizer latency-aware (a p95 cap), and stream draft tokens to the UI so steps appear while the draft is still being written.</li>
   <li>Autoscale replicas on queue depth, and load-test the Redis setup at 100+ parallel requests with paid limits.</li>
-  <li>Reserve capacity per step, so fallbacks spread across providers instead of queueing; split the draft step into parallel per-topic calls to cut p95.</li>
+  <li>Split the draft step into parallel per-topic calls to cut p95; use RAGAS faithfulness to keep step wording close to its quote.</li>
   <li>Grow the eval set to ~60 scenarios with a second annotator, and get a lawyer to review the answers to the amended scenarios.</li>
 </ul>
 <p class="meta">An engineering exercise, not legal advice.</p>
