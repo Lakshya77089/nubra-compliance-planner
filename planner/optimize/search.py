@@ -12,12 +12,19 @@ Strategy, in order:
 4. Successive halving: the cheapest few combos that passed screening are re-scored on a
    larger subset, then the best on the full set. The winner is the cheapest combination
    whose FULL-set quality meets the bar.
-5. Money: every call (pipeline and judge) is charged to an optimizer budget ledger, so the
+5. Provider failures are not quality: an answer lost to a rate limit, timeout or 5xx
+   (after retries and fallback) is left out of the quality mean. A trial with more than
+   20% of its answers lost that way is "incomplete": it neither passes nor fails, and is
+   re-scored if the search needs it again. Unusable output (bad JSON) still counts against
+   the model.
+6. Money: every call (pipeline and judge) is charged to an optimizer budget ledger, so the
    search stops cleanly before --budget-usd is exceeded. Before each evaluation the
    estimated cost is checked against what is left. Step outputs are cached (SQLite), so
    combinations sharing upstream models do not pay twice.
 
-Outputs: reports/optimize.csv (every combination tried) and config/selected.yaml.
+Outputs: reports/optimize.csv (every combination tried; rewritten after every trial, so an
+interrupted run keeps what it measured) and config/selected.yaml. Fallbacks prefer a model
+from a different provider, so one provider's outage can't take out a whole chain.
 """
 from __future__ import annotations
 
@@ -43,13 +50,14 @@ from planner.registry import ROOT
 
 OFF = None  # optional step disabled
 MARGIN = 0.03
+INFRA_MAX = 0.2  # share of answers lost to provider failures above which a trial is incomplete
 # Typical tokens per answer for each step (input, output); refined from the baseline run.
 DEFAULT_PROFILE = {"analyze": (400, 300), "draft": (5500, 1500), "verify": (1500, 300)}
 
 CSV_FIELDS = ["combo_id", "stage", "n_scenarios", "analyze_model", "draft_model", "verify_model", "quality",
               "accuracy", "key_point_recall", "citation_recall", "category_ok", "hallucination_rate",
               "citation_precision", "cost_per_answer_usd", "est_cost_per_answer_usd", "p50_ms", "p95_ms",
-              "errors", "meets_bar", "optimizer_spend_usd"]
+              "errors", "infra_errors", "quality_measured", "meets_bar", "optimizer_spend_usd"]
 
 
 @dataclass
@@ -73,6 +81,7 @@ class Search:
     trials: list[Trial] = field(default_factory=list)
     seen: dict[tuple, dict[str, EvalSummary]] = field(default_factory=dict)
     log: list[str] = field(default_factory=list)
+    reports_dir: Path | None = None   # if set, optimize.csv and the log are rewritten after every trial
 
     # ---- cost model -------------------------------------------------------------
     def step_cost(self, step: str, model: str | None) -> float:
@@ -119,15 +128,29 @@ class Search:
         except BudgetExceeded as e:
             self.log.append(f"budget reached while scoring {combo}: {e.message}")
             raise
-        cached[n] = summary
-        self.trials.append(Trial(dict(combo), stage, summary))
-        self.log.append(f"{stage:10} n={n:2} q={summary.quality:.3f} halluc={summary.hallucination_rate:.2f} "
-                        f"${summary.cost_per_answer_usd:.5f}/ans errors={summary.errors} {combo}")
+        incomplete = self.incomplete(summary)
+        if not incomplete:
+            cached[n] = summary  # an incomplete trial is re-scored if the search needs it again
+        self.trials.append(Trial(dict(combo), stage + ("-incomplete" if incomplete else ""), summary))
+        self.log.append(f"{stage:10} n={n:2} q={summary.quality_measured:.3f} halluc={summary.hallucination_rate:.2f} "
+                        f"${summary.cost_per_answer_usd:.5f}/ans errors={summary.errors} "
+                        f"(provider {summary.infra_errors}){' INCOMPLETE' if incomplete else ''} {combo}")
         print(self.log[-1], flush=True)
+        if self.reports_dir is not None:
+            write_csv(self, self.reports_dir / "optimize.csv")
+            (self.reports_dir / "optimize_log.txt").write_text("\n".join(self.log), encoding="utf-8")
         return summary
 
+    @staticmethod
+    def incomplete(s: EvalSummary) -> bool:
+        return s.infra_errors > INFRA_MAX * s.n
+
     def meets(self, s: EvalSummary | None, margin: float = 0.0) -> bool:
-        return s is not None and s.quality >= self.min_quality + margin and s.errors <= max(1, s.n // 10)
+        """Quality over the answers actually measured; the model's own failures (bad output)
+        count, provider failures don't, unless there are so many the trial is incomplete."""
+        return (s is not None and not self.incomplete(s)
+                and s.quality_measured >= self.min_quality + margin
+                and s.errors - s.infra_errors <= max(1, s.n // 10))
 
     # ---- the search -------------------------------------------------------------
     async def run(self, screen_n: int, mid_n: int) -> tuple[dict | None, dict | None]:
@@ -153,7 +176,7 @@ class Search:
                       if t.summary.n == min(screen_n, full_n) and self.meets(t.summary, MARGIN)]
             if not passed:  # nothing cleared the bar: keep the best-quality combos for the record
                 passed = [(self.est_cost(t.combo), t.combo) for t in
-                          sorted(self.trials, key=lambda t: -t.summary.quality)[:2]]
+                          sorted(self.trials, key=lambda t: -t.summary.quality_measured)[:2]]
             uniq = []
             for c, combo in sorted(passed, key=lambda x: x[0]):
                 if combo not in [u[1] for u in uniq]:
@@ -164,7 +187,7 @@ class Search:
                 if s is not None:
                     mid.append((combo, s))
             finalists = sorted([m for m in mid if self.meets(m[1])], key=lambda m: self.est_cost(m[0]))[:2] \
-                or sorted(mid, key=lambda m: -m[1].quality)[:1]
+                or sorted(mid, key=lambda m: -m[1].quality_measured)[:1]
             for combo, _ in finalists:
                 await self.score(combo, full_n, "final")
         except BudgetExceeded:
@@ -175,6 +198,8 @@ class Search:
         """Cheapest combo meeting the bar on the largest subset it was scored on (full set preferred)."""
         best_by_combo: dict[tuple, Trial] = {}
         for t in self.trials:
+            if self.incomplete(t.summary):
+                continue
             k = tuple(t.combo[s] for s in self.steps)
             if k not in best_by_combo or t.summary.n > best_by_combo[k].summary.n:
                 best_by_combo[k] = t
@@ -183,22 +208,34 @@ class Search:
         if feasible:
             top_n = max(t.summary.n for t in feasible)
             pool = [t for t in feasible if t.summary.n == top_n]
-            chosen = min(pool, key=lambda t: (t.summary.cost_per_answer_usd, self.est_cost(t.combo), -t.summary.quality))
-            return chosen.combo, {"met_quality_bar": True, "quality": chosen.summary.quality,
+            chosen = min(pool, key=lambda t: (t.summary.cost_per_answer_usd, self.est_cost(t.combo),
+                                              -t.summary.quality_measured))
+            return chosen.combo, {"met_quality_bar": True, "quality": chosen.summary.quality_measured,
                                   "evaluated_on": chosen.summary.n}
         if trials:
-            chosen = max(trials, key=lambda t: (t.summary.n, t.summary.quality))
-            return chosen.combo, {"met_quality_bar": False, "quality": chosen.summary.quality,
+            chosen = max(trials, key=lambda t: (t.summary.n, t.summary.quality_measured))
+            return chosen.combo, {"met_quality_bar": False, "quality": chosen.summary.quality_measured,
                                   "evaluated_on": chosen.summary.n}
         return None, None
 
+    def provider(self, model: str) -> tuple[str, str]:
+        m = self.models[model]
+        return (m.base_url.rstrip("/"), m.api_key_env)
+
     def fallbacks_for(self, step: str, chosen: str | None) -> list[str]:
-        """Fallback chain: the next stronger models first (keep quality), then cheaper ones."""
+        """Fallback chain of two: the next stronger models first (keep quality), then cheaper
+        ones. If any model of another provider exists, the first fallback is the preferred one
+        of those, so one provider's outage (or exhausted quota) can't take out the whole chain."""
         if chosen is None:
             return []
         ranked = [m for m in self.ranked(step) if m is not None]
         i = ranked.index(chosen)
-        return (ranked[i + 1:] + ranked[:i][::-1])[:2]
+        order = ranked[i + 1:] + ranked[:i][::-1]
+        other = [m for m in order if self.provider(m) != self.provider(chosen)]
+        if not other:
+            return order[:2]
+        first = other[0]
+        return [first, *[m for m in order if m != first][:1]]
 
 
 def write_csv(search: Search, path: Path) -> None:
@@ -216,7 +253,7 @@ def write_csv(search: Search, path: Path) -> None:
                 "verify_model": t.combo.get("verify") or "off",
                 **{k: r[k] for k in ("quality", "accuracy", "key_point_recall", "citation_recall", "category_ok",
                                      "hallucination_rate", "citation_precision", "cost_per_answer_usd",
-                                     "p50_ms", "p95_ms", "errors")},
+                                     "p50_ms", "p95_ms", "errors", "infra_errors", "quality_measured")},
                 "est_cost_per_answer_usd": round(search.est_cost(t.combo), 6),
                 "meets_bar": search.meets(t.summary), "optimizer_spend_usd": round(spend, 6),
             })
@@ -252,7 +289,8 @@ def main(args) -> None:
             print(f"skipping model {k}: {m.api_key_env} is not set")
     if not usable:
         raise SystemExit("no model has its API key set; see .env.example")
-    search = Search(planner, usable, steps, optional, scenarios, args.min_quality, ledger, args.concurrency)
+    search = Search(planner, usable, steps, optional, scenarios, args.min_quality, ledger, args.concurrency,
+                    reports_dir=ROOT / "reports")
     screen_n = min(6, len(scenarios))
     mid_n = min(12, len(scenarios))
     combo, info = asyncio.run(search.run(screen_n, mid_n))

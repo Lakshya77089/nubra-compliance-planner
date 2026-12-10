@@ -81,6 +81,8 @@ class EvalSummary:
     judged_by: dict = field(default_factory=dict)
     ci: dict = field(default_factory=dict)          # metric -> [lo, hi] (95% bootstrap over scenarios)
     run_quality: list = field(default_factory=list)  # mean quality of each repeat
+    infra_errors: int = 0             # answers lost to provider failures (not the model's fault)
+    quality_measured: float = 0.0     # quality over answers not lost to provider failures
 
     def row(self) -> dict:
         d = {k: v for k, v in self.__dict__.items() if k not in ("scores", "ci", "run_quality", "judged_by")}
@@ -114,7 +116,19 @@ async def _judge(planner: Planner, chain: list[str], sc: dict, resp: dict, ledge
     return cov, sup, usage.cost_usd, r.model
 
 
+def is_infra_error(e: PlannerError) -> bool:
+    """True when every model failed for the provider's reasons (rate limit, timeout, overload,
+    5xx), so the answer says nothing about the models' quality. Unusable output (bad JSON,
+    failed validation) is the model's fault and stays a quality failure."""
+    if e.type in ("rate_limited", "timeout", "overloaded"):
+        return True
+    if e.type == "upstream_error":
+        return "unusable output" not in e.message and "bad_output" not in e.message
+    return False
+
+
 def summarize(scores: list[Score], repeats: int, judge_cost: float, judged_by: dict) -> EvalSummary:
+    measured = [s for s in scores if not s.infra]
     ok = [s for s in scores if not s.error]
     mean = lambda xs: statistics.fmean(xs) if xs else 0.0  # noqa: E731
     opt = lambda xs: statistics.fmean(xs) if xs else None  # noqa: E731
@@ -147,6 +161,7 @@ def summarize(scores: list[Score], repeats: int, judge_cost: float, judged_by: d
         context_recall=opt([s.context_recall for s in ok if s.context_recall is not None]),
         misses_retrieval=misses.get("retrieval", 0), misses_drafting=misses.get("drafting", 0),
         judged_by=judged_by, ci=ci, run_quality=[mean(v) for _, v in sorted(runs.items())],
+        infra_errors=len(scores) - len(measured), quality_measured=mean([s.quality for s in measured]),
     )
 
 
@@ -169,7 +184,7 @@ async def evaluate(planner: Planner, scenarios: list[dict], selection: dict[str,
                 raise
             except PlannerError as e:
                 results.append({"id": sc["id"], "run": run, "error": f"{e.type}: {e.message}"})
-                s = Score(id=sc["id"], category=sc["category"], error=e.type).finalize()
+                s = Score(id=sc["id"], category=sc["category"], error=e.type, infra=is_infra_error(e)).finalize()
                 s._run = run
                 return s
             resp = r.response.model_dump()

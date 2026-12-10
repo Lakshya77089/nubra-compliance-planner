@@ -103,3 +103,46 @@ def test_selected_with_unknown_models_falls_back_to_configured_chain(tmp_path):
     assert s["analyze"].chain() == ["cheap", "mid", "big"]
     assert s["draft"].chain() == ["big"]
     assert s["verify"].chain() == []
+
+
+def test_provider_failures_are_not_quality_failures():
+    from planner.llm.errors import RateLimited, UpstreamError, UpstreamTimeout
+    from planner.evaluation.runner import is_infra_error
+    assert is_infra_error(RateLimited("step 'draft': all models rate-limited"))
+    assert is_infra_error(UpstreamTimeout("all models timed out"))
+    assert is_infra_error(UpstreamError("step 'draft': all models failed: server: HTTP 503: high demand"))
+    assert not is_infra_error(UpstreamError("step 'draft': all models failed: m returned unusable output: no JSON"))
+
+
+async def test_search_marks_provider_outage_incomplete_not_failed(make_planner, eval_rows, tmp_path):
+    """'down' is the cheapest model but its provider rate-limits every call. Its trials must be
+    'incomplete' (neither pass nor fail), the search must pick a working model, and the
+    report must be written after every trial."""
+    from planner.llm.gateway import GatewaySettings
+    set_fake_responder(fake_llm)
+    models = {"down": fake_model("down", pin=0.01, pout=0.01, fail_mode="rate_limit", fail_rate=1.0),
+              "ok": fake_model("ok", pin=0.5, pout=1.0)}
+    p = make_planner(models, {s: StepChoice(model="ok") for s in ("analyze", "draft", "verify")})
+    p.gateway = Gateway(models, GatewaySettings(max_retries=0, backoff_base_s=0.01, backoff_max_s=0.01,
+                                                limiter_max_wait_s=1), cache=ResponseCache(tmp_path / "c.db"))
+    base, _ = await evaluate(p, eval_rows[:4], {s: StepChoice(model="ok") for s in ("analyze", "draft", "verify")})
+    search = Search(p, models, ["analyze", "draft", "verify"], {"verify"}, eval_rows[:6],
+                    min_quality=base.quality - 0.1, ledger=Ledger(5.0), reports_dir=tmp_path)
+    combo, info = await search.run(screen_n=4, mid_n=6)
+    down_trials = [t for t in search.trials if "down" in t.combo.values()]
+    assert down_trials and all(t.stage.endswith("-incomplete") for t in down_trials)
+    assert all(t.summary.infra_errors == t.summary.n for t in down_trials)
+    assert "down" not in combo.values() and info["met_quality_bar"]
+    rows = (tmp_path / "optimize.csv").read_text(encoding="utf-8").splitlines()
+    assert len(rows) == len(search.trials) + 1 and "infra_errors" in rows[0]
+
+
+def test_fallbacks_prefer_another_provider():
+    models = {"a1": fake_model("a1", pin=0.1, pout=0.1), "a2": fake_model("a2", pin=0.2, pout=0.2),
+              "a3": fake_model("a3", pin=0.3, pout=0.3),
+              "b1": fake_model("b1", pin=0.05, pout=0.05).model_copy(update={"base_url": "https://other.example/v1"})}
+    search = Search(None, models, ["draft"], set(), [], 0.8, Ledger(1.0))
+    # same-provider order would be [a3, a2]; the first fallback must come from provider b
+    assert search.fallbacks_for("draft", "a1") == ["b1", "a2"]
+    single = {k: m for k, m in models.items() if k != "b1"}
+    assert Search(None, single, ["draft"], set(), [], 0.8, Ledger(1.0)).fallbacks_for("draft", "a1") == ["a2", "a3"]

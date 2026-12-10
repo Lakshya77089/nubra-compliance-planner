@@ -55,6 +55,7 @@ class Score:
     cost_usd: float = 0.0
     latency_ms: float = 0.0
     error: str | None = None
+    infra: bool = False   # the error was the provider's (rate limit, timeout, 5xx), not the model's answer
     missed_key_points: list[str] = field(default_factory=list)
     unsupported: list[str] = field(default_factory=list)
     key_point_recall_keyword: float = 0.0
